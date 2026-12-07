@@ -1,0 +1,143 @@
+"""数据文件夹的测试：首次创建、从旧 notes.json 导入、不重复导入、读取事件。全部用临时文件夹，不碰真实数据。"""
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import collect
+
+HERE = pathlib.Path(__file__).parent
+
+
+class DataFolderTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.data = self.tmp / "data"
+        self.legacy = self.tmp / "code" / "notes.json"  # 不存在，除非测试自己写
+
+    def test_first_run_creates_data_folder_with_default_settings(self):
+        imported = collect.init_data(self.data, self.legacy)
+        self.assertFalse(imported)
+        settings, projects, events = collect.load_data(self.data)
+        self.assertEqual(settings["activeLimit"], 3)
+        self.assertEqual(settings["stalledDays"], 14)
+        self.assertTrue(settings["autoCheckUpdates"])
+        self.assertEqual(projects, {})
+        self.assertEqual(events, [])
+        self.assertTrue((self.data / "events.jsonl").exists())
+
+    def test_event_appended_by_hand_is_read_back(self):
+        collect.init_data(self.data, self.legacy)
+        event = {"project": "moss", "at": "2026-12-07T09:30:00", "by": "claude", "type": "decision", "text": "先做移动端"}
+        with open(self.data / "events.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(event, ensure_ascii=False) + "\n")
+            f.write("{写了一半\n")  # 坏行跳过，不影响其他事件
+        self.assertEqual(collect.load_data(self.data)[2], [event])
+
+    def test_event_line_not_utf8_is_skipped(self):
+        collect.init_data(self.data, self.legacy)
+        event = {"project": "moss", "text": "中"}
+        with open(self.data / "events.jsonl", "wb") as f:
+            f.write('{"project":"x","text":"中"}\n'.encode("gbk"))  # PowerShell 5.1 Add-Content 默认按 GBK 写
+            f.write((json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8"))
+        self.assertEqual(collect.load_data(self.data)[2], [event])
+
+    def test_event_file_with_bom_keeps_first_event(self):
+        collect.init_data(self.data, self.legacy)
+        event = {"project": "moss", "text": "先做移动端"}
+        (self.data / "events.jsonl").write_text(json.dumps(event, ensure_ascii=False) + "\n", encoding="utf-8-sig")
+        self.assertEqual(collect.load_data(self.data)[2], [event])
+
+    def test_write_atomic_does_not_share_a_fixed_temp_name(self):
+        target = self.tmp / "projects.json"
+        (self.tmp / "projects.json.tmp").mkdir()  # 另一个写入者占着固定的临时名
+        collect.write_atomic(target, "{}\n")
+        self.assertEqual(target.read_text(encoding="utf-8"), "{}\n")
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["projects.json", "projects.json.tmp"])
+
+    def write_legacy(self):
+        root = self.tmp / "code"
+        subprocess.run(["git", "init", "-q", str(root / "tide-notes")], check=True)
+        self.legacy.write_text(json.dumps({
+            "updated": "2026-01-01", "roots": [str(root)], "owners": ["me"], "focus": ["定价"],
+            "projects": {
+                "tide-notes": {
+                    "title": "Tide Notes", "tagline": "笔记", "status": "active", "stage": "上架准备",
+                    "milestones": [{"name": "功能开发", "done": True}, {"name": "定价", "done": False}],
+                    "blockers": ["定价没定"],
+                    "todos": [{"who": "你", "text": "拍板价格"}, {"who": "Claude", "text": "写文案"}],
+                },
+                "moss": {"title": "Moss", "status": "paused", "stage": "暂停", "milestones": [], "blockers": [], "todos": []},
+            },
+        }, ensure_ascii=False), encoding="utf-8")
+        return root
+
+    def test_legacy_notes_are_imported_once_and_kept(self):
+        root = self.write_legacy()
+        self.assertTrue(collect.init_data(self.data, self.legacy))
+        settings, projects, _ = collect.load_data(self.data)
+        self.assertEqual(settings["roots"], [str(root)])
+        self.assertEqual(settings["owners"], ["me"])
+        self.assertEqual(settings["activeLimit"], 3)
+        tide = projects["tide-notes"]
+        self.assertEqual(tide["status"], "active")
+        self.assertEqual(projects["moss"]["status"], "paused")
+        self.assertEqual(tide["milestones"], [{"name": "功能开发", "done": True}, {"name": "定价", "done": False}])
+        self.assertEqual(tide["blockers"], ["定价没定"])
+        self.assertEqual(tide["todos"], [{"text": "拍板价格", "who": "you", "done": False}, {"text": "写文案", "who": "claude", "done": False}])
+        self.assertEqual([pathlib.Path(p).expanduser() for p in tide["paths"]], [root / "tide-notes"])
+        self.assertEqual(projects["moss"]["paths"], [])
+        self.assertNotIn("stage", tide)
+        self.assertNotIn("focus", json.loads((self.data / "projects.json").read_text(encoding="utf-8")))
+        self.assertTrue(self.legacy.exists())
+
+    def test_second_run_does_not_import_again(self):
+        self.write_legacy()
+        collect.init_data(self.data, self.legacy)
+        projects_file = self.data / "projects.json"
+        before = projects_file.read_text(encoding="utf-8")
+        self.legacy.write_text(json.dumps({"projects": {"other": {"status": "active"}}}), encoding="utf-8")
+        self.assertFalse(collect.init_data(self.data, self.legacy))
+        self.assertEqual(projects_file.read_text(encoding="utf-8"), before)
+
+
+class CommandLineTest(unittest.TestCase):
+    """在复制出来的代码文件夹里跑 collect.py，主目录指向临时文件夹，所以默认位置也是假的。"""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.code, self.home = self.tmp / "code", self.tmp / "home"
+        self.code.mkdir()
+        self.home.mkdir()
+        for name in ("collect.py", "template.html", "strings.json"):
+            shutil.copy(HERE / name, self.code)
+
+    def run_collect(self, *args):
+        env = {**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home), "PYTHONIOENCODING": "utf-8"}
+        subprocess.run([sys.executable, str(self.code / "collect.py"), *args], check=True, env=env, capture_output=True)
+
+    def test_data_option_is_used_and_default_location_untouched(self):
+        data = self.tmp / "elsewhere"
+        self.run_collect("--data", str(data))
+        self.assertTrue((data / "settings.json").exists())
+        self.assertTrue((data / "index.html").exists())
+        self.assertFalse((self.home / ".project-panorama").exists())
+        self.assertEqual(sorted(p.name for p in self.code.iterdir()), ["collect.py", "strings.json", "template.html"])
+
+    def test_default_location_and_events_reach_the_page(self):
+        self.run_collect()
+        data = self.home / ".project-panorama"
+        with open(data / "events.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"project": "x", "at": "2026-12-07T09:30:00", "by": "claude", "type": "decision", "text": "手动追加的事件"}, ensure_ascii=False) + "\n")
+        self.run_collect()
+        self.assertIn("手动追加的事件", (data / "index.html").read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -125,7 +125,9 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 <div id="tip"></div>
 <script>window.DATA = /*DATA*/null; window.STRINGS = /*STRINGS*/null;</script>
 <script>
-const D = window.DATA, N = D.notes;
+const D = window.DATA;
+// 完成了的待办不再显示，也不计数
+const P = Object.fromEntries(Object.entries(D.projects).map(([id, p]) => [id, { ...p, todos: p.todos.filter(td => !td.done) }]));
 // 界面文字全在 strings.json（en / zh-CN / zh-TW 键名相同），按浏览器首选语言选，不是这三种就用 English
 const LANG = (l => /^zh-(tw|hk|mo|hant)\b/i.test(l) ? 'zh-TW' : /^zh\b/i.test(l) ? 'zh-CN' : 'en')(navigator.language || '');
 const t = (key, vars = {}) => window.STRINGS[LANG][key].replace(/\{(\w+)\}/g, (_, k) => vars[k]);
@@ -159,11 +161,13 @@ const sum = a => a.reduce((x, y) => x + y, 0);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const daysAgo = d => d ? Math.round((new Date(D.generated.slice(0, 10)) - new Date(d)) / 864e5) : null;
 const ago = d => { const n = daysAgo(d); return n == null ? t('ago.never') : n === 0 ? t('ago.today') : n === 1 ? t('ago.yesterday') : t('ago.days', { n: fmt(n) }); };
-const title = r => N.projects[r.name]?.title || r.name;
-const tracked = D.repos.filter(r => N.projects[r.name]).sort((a, b) => (N.projects[a.name].status !== 'active') - (N.projects[b.name].status !== 'active'));
-const todos = tracked.flatMap(r => N.projects[r.name].todos);
-const mine = t => t.who === '你';
-document.getElementById('stamp').textContent = t('stamp', { generated: fmtDate(D.generated, { dateStyle: 'medium', timeStyle: 'short' }), updated: fmtDate(N.updated) });
+const title = r => P[r.name]?.title || r.name;
+const tracked = D.repos.filter(r => P[r.name]).sort((a, b) => (P[a.name].status !== 'active') - (P[b.name].status !== 'active'));
+const todos = tracked.flatMap(r => P[r.name].todos);
+const mine = t => t.who === 'you';
+const STATUS = { idea: t('status.idea'), active: t('status.active'), paused: t('status.paused'), done: t('status.done'), dropped: t('status.dropped') };
+document.getElementById('stamp').textContent = t('stamp', { generated: fmtDate(D.generated, { dateStyle: 'medium', timeStyle: 'short' }), updated: fmtDate(D.updated) });
+if (D.imported) document.getElementById('saved').textContent = t('imported');
 
 function countUp(node, n) {
   if (RM) return void (node.textContent = fmt(n));
@@ -183,14 +187,12 @@ const MODS = {};
 const mod = (id, view, title, w, render) => MODS[id] = { id, view, title, w, render };
 
 mod('kpi', 'overview', t('kpi.title'), 12, () => el('div', { class: 'kpis' }, [
-  [tracked.filter(r => N.projects[r.name].status === 'active').length, t('kpi.active')],
+  [tracked.filter(r => P[r.name].status === 'active').length, t('kpi.active')],
   [todos.filter(mine).length, t('kpi.yours')],
   [todos.length - todos.filter(mine).length, t('kpi.claude')],
   [sum(D.repos.map(r => r.ahead || 0)), t('kpi.unpushed')],
   [sum(D.repos.map(r => r.dirty)), t('kpi.dirty')],
 ].map(([n, label]) => { const b = el('b', {}, '0'); countUp(b, n); return el('div', { class: 'kpi' }, b, el('span', {}, label)); })));
-
-mod('focus', 'overview', t('focus.title'), 5, () => el('ol', { class: 'focus' }, N.focus.map(f => el('li', {}, f))));
 
 mod('activity', 'overview', t('activity.title'), 7, () => {
   const top = [...D.repos].filter(r => sum(r.daily)).sort((a, b) => sum(b.daily) - sum(a.daily));
@@ -219,17 +221,17 @@ mod('activity', 'overview', t('activity.title'), 7, () => {
   return [el('div', { class: 'legend' }, series.map(s => el('span', {}, el('i', { style: `background:${s.color}` }), `${s.name} ${fmt(sum(s.daily))}`))), svg];
 });
 
-mod('progress', 'overview', t('progress.title'), 6, () => tracked.filter(r => N.projects[r.name].milestones.length).map(r => {
-  const p = N.projects[r.name], done = p.milestones.filter(m => m.done).length, next = p.milestones.find(m => !m.done);
-  return el('div', { class: 'prog' }, ring(done, p.milestones.length), el('div', {}, el('b', {}, p.title), el('div', { class: 'sub' }, p.stage + (next ? ' · ' + t('milestone.next', { name: next.name }) : ''))));
+mod('progress', 'overview', t('progress.title'), 6, () => tracked.filter(r => P[r.name].milestones.length).map(r => {
+  const p = P[r.name], done = p.milestones.filter(m => m.done).length, next = p.milestones.find(m => !m.done);
+  return el('div', { class: 'prog' }, ring(done, p.milestones.length), el('div', {}, el('b', {}, p.title), el('div', { class: 'sub' }, next ? t('milestone.next', { name: next.name }) : t('milestone.allDone'))));
 }));
 
 mod('split', 'overview', t('split.title'), 6, () => {
-  const rows = tracked.filter(r => N.projects[r.name].todos.length), max = Math.max(...rows.map(r => N.projects[r.name].todos.length));
+  const rows = tracked.filter(r => P[r.name].todos.length), max = Math.max(...rows.map(r => P[r.name].todos.length));
   return [
     el('div', { class: 'legend' }, el('span', {}, el('i', { style: 'background:var(--s2)' }), t('split.yours')), el('span', {}, el('i', { style: 'background:var(--s1)' }), t('split.claude'))),
     el('div', { class: 'rows' }, rows.map((r, i) => {
-      const td = N.projects[r.name].todos, you = td.filter(mine).length, ai = td.length - you;
+      const td = P[r.name].todos, you = td.filter(mine).length, ai = td.length - you;
       const stack = el('div', { class: 'stack growX', style: `--d:${i};width:${td.length / max * 100}%` }, el('i', { style: `flex:${you};background:var(--s2)` }), el('i', { style: `flex:${ai};background:var(--s1)` }));
       hover(stack, `${title(r)}\n${t('split.yours')}　${fmt(you)}\n${t('split.claude')}　${fmt(ai)}`);
       return [el('div', {}, title(r)), el('div', {}, stack), el('div', { class: 'sub' }, t('split.count', { you: fmt(you), ai: fmt(ai) }))];
@@ -238,12 +240,12 @@ mod('split', 'overview', t('split.title'), 6, () => {
 
 const todoList = (list, color) => el('ul', { style: 'list-style:none;padding:0' }, list.map(t => el('li', {}, el('i', { class: 'who', style: `background:${color}` }), t.text)));
 tracked.forEach(r => mod('p:' + r.name, 'projects', title(r), 6, () => {
-  const p = N.projects[r.name], done = p.milestones.filter(m => m.done).length, next = p.milestones.find(m => !m.done);
+  const p = P[r.name], done = p.milestones.filter(m => m.done).length, next = p.milestones.find(m => !m.done);
   const you = p.todos.filter(mine), ai = p.todos.filter(t => !mine(t));
   const steps = el('div', { class: 'steps' }, p.milestones.map(m => { const i = el('i', { class: m.done ? 'done' : '' }); hover(i, t(m.done ? 'milestone.done' : 'milestone.open', { name: m.name })); return i; }));
   return [
     el('div', { class: 'phead' }, p.milestones.length ? ring(done, p.milestones.length) : null,
-      el('div', {}, el('div', { class: 'sub' }, p.tagline), el('span', { class: 'tag' + (p.status === 'paused' ? ' paused' : '') }, p.stage))),
+      el('div', {}, el('div', { class: 'sub' }, p.tagline), el('span', { class: 'tag' + (p.status === 'active' ? '' : ' paused') }, STATUS[p.status]))),
     p.milestones.length ? [steps, el('div', { class: 'sub' }, next ? t('milestone.next', { name: next.name }) : t('milestone.allDone'))] : null,
     el('div', { class: 'stats', style: 'margin-top:14px' },
       el('span', {}, t('stat.last') + ' ', el('b', {}, ago(r.last))),
@@ -256,7 +258,7 @@ tracked.forEach(r => mod('p:' + r.name, 'projects', title(r), 6, () => {
 }));
 
 mod('dirty', 'repos', t('dirty.title'), 5, () => {
-  const list = D.repos.filter(r => r.dirty && !N.projects[r.name]).sort((a, b) => b.dirty - a.dirty), max = list[0]?.dirty || 1;
+  const list = D.repos.filter(r => r.dirty && !P[r.name]).sort((a, b) => b.dirty - a.dirty), max = list[0]?.dirty || 1;
   return el('div', { class: 'rows' }, list.map((r, i) => {
     const bar = el('div', {}, el('div', { class: 'bar growX', style: `--d:${i};width:${r.dirty / max * 100}%` }));
     hover(bar, t('dirty.tip', { path: r.path, n: fmt(r.dirty), branch: r.branch || '—' }));
