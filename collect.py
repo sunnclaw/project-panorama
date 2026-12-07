@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""扫描本机 git 仓库，加上 notes.json 里的判断（进度、卡点、待办），把 template.html 填成看板 index.html。
+"""扫描本机 git 仓库，加上数据文件夹里的设置、项目和事件，把 template.html 填成看板 index.html。
 
 用法：
-  python3 collect.py          读 notes.json，生成 index.html
-  python3 collect.py --demo   用 notes.example.json 和假的仓库数据生成 demo.html，不碰你的仓库
+  python3 collect.py               读 ~/.project-panorama/，在里面生成 index.html
+  python3 collect.py --data <路径>  换一个数据文件夹
+  python3 collect.py --demo        用 notes.example.json 和假的仓库数据生成 demo.html，不碰你的数据和仓库
+第一次运行时会建好数据文件夹；代码文件夹里有旧的 notes.json 时导入一次，原文件保留。
 """
+import argparse
 import datetime
 import json
+import os
 import pathlib
 import random
 import re
@@ -17,7 +21,117 @@ HERE = pathlib.Path(__file__).parent
 DAYS = 30
 DEPTH = 2  # roots 下面往里找几层仓库
 SKIP_DIRS = {"node_modules", "venv", "__pycache__"}
-EMPTY_NOTES = {"updated": "", "roots": ["~/Documents"], "owners": [], "focus": [], "projects": {}}
+
+
+# ---------- 数据文件夹（默认 ~/.project-panorama/，--data 可换；见 docs/adr/0001） ----------
+# 这几份文件的格式是对每日简报里的 Claude 公开的契约，改格式要同步改提示词。
+#
+# settings.json  设置，缺的键用 DEFAULT_SETTINGS 补：
+#   boardName         看板名称，"" = 用当前语言的默认名
+#   language          "" = 跟随浏览器；或 "en" / "zh-CN" / "zh-TW"
+#   activeLimit       进行中上限（整数）
+#   stalledDays       停滞天数（整数）
+#   roots             要扫描的文件夹，可以用 ~
+#   owners            我的账号（GitHub 用户名），origin 不属于这些账号的仓库算别人的
+#   autoCheckUpdates  是否自动检查更新
+#   lastUpdateCheck   上次检查更新的时间和结果，null = 还没检查过
+#
+# projects.json  { "<项目 id>": 项目 }，id 是稳定的键，不随名称改变：
+#   title       名称
+#   tagline     一句话简介
+#   status      "idea" | "active" | "paused" | "done" | "dropped"
+#   nextStep    下一步，"" = 没有
+#   paths       关联的路径列表（仓库或普通文件夹），可以用 ~
+#   milestones  [{ "name": "...", "done": false }]，第一个没完成的就是当前阶段
+#   todos       [{ "text": "...", "who": "you" | "claude", "done": false }]
+#   blockers    ["..."]，卡点
+#
+# events.jsonl  事件，一行一个 JSON 对象，只追加、不修改：
+#   project  项目 id
+#   at       时间，ISO 8601 本地时间，如 "2026-12-07T09:30:00"
+#   by       记录人："you" | "claude"
+#   type     "statusChange" | "decision" | "milestoneDone" | "nextStepDone" | "todoDone"
+#   from/to  只有 statusChange 有：原状态和新状态
+#   text     其余类型的内容：决定、里程碑名、下一步或待办的文字
+#   reason   可选，原因
+DATA_DIR = "~/.project-panorama"
+SETTINGS, PROJECTS, EVENTS = "settings.json", "projects.json", "events.jsonl"
+STATUSES = ("idea", "active", "paused", "done", "dropped")
+DEFAULT_SETTINGS = {
+    "boardName": "", "language": "", "activeLimit": 3, "stalledDays": 14,
+    "roots": ["~/Documents"], "owners": [], "autoCheckUpdates": True, "lastUpdateCheck": None,
+}
+DEFAULT_PROJECT = {"tagline": "", "status": "idea", "nextStep": "", "paths": [], "milestones": [], "todos": [], "blockers": []}
+
+
+def write_atomic(path, text):
+    """先写临时文件再改名，中途断掉也不会留下写了一半的文件。"""
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:  # 各系统都用 \n，文件一样
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def write_json(path, obj):
+    write_atomic(path, json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
+
+
+def init_data(data_dir, legacy_notes):
+    """数据文件夹不存在就用默认设置建好。还没有 projects.json 时，如果有旧的 notes.json 就导入一次。返回是否导入了。"""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    if not (data_dir / SETTINGS).exists():
+        write_json(data_dir / SETTINGS, DEFAULT_SETTINGS)
+    (data_dir / EVENTS).touch()
+    if (data_dir / PROJECTS).exists():
+        return False
+    if not legacy_notes.exists():
+        write_json(data_dir / PROJECTS, {})
+        return False
+    notes = json.loads(legacy_notes.read_text(encoding="utf-8"))
+    repos = collect([pathlib.Path(r).expanduser() for r in notes.get("roots", [])])
+    settings, projects = import_notes(notes, repos)
+    old = json.loads((data_dir / SETTINGS).read_text(encoding="utf-8"))
+    write_json(data_dir / SETTINGS, {**old, **settings})
+    write_json(data_dir / PROJECTS, projects)  # 最后写：它在了就代表导入完成，下次不再导入
+    return True
+
+
+def import_notes(notes, repos):
+    """把 v0.1 的 notes.json 换成 (要改的设置, 项目)。丢掉 stage、focus、updated；扫描到的同名仓库作为关联路径。"""
+    settings = {k: notes[k] for k in ("roots", "owners") if k in notes}
+    projects = {}
+    for pid, p in notes.get("projects", {}).items():
+        projects[pid] = {
+            "title": p.get("title", pid),
+            "tagline": p.get("tagline", ""),
+            "status": p.get("status") if p.get("status") in STATUSES else "idea",
+            "nextStep": "",
+            "paths": [r["path"] for r in repos if r["name"] == pid],
+            "milestones": p.get("milestones", []),
+            "todos": [{"text": t["text"], "who": "you" if t.get("who") in ("你", "you") else "claude", "done": t.get("done", False)}
+                      for t in p.get("todos", [])],
+            "blockers": p.get("blockers", []),
+        }
+    return settings, projects
+
+
+def load_data(data_dir):
+    """读回 (设置, 项目, 事件)。缺的字段用默认值补；事件里解析不了的行跳过并提示。"""
+    settings = {**DEFAULT_SETTINGS, **json.loads((data_dir / SETTINGS).read_text(encoding="utf-8"))}
+    projects = {}
+    for pid, p in json.loads((data_dir / PROJECTS).read_text(encoding="utf-8")).items():
+        projects[pid] = {"title": pid, **DEFAULT_PROJECT, **p}
+        if projects[pid]["status"] not in STATUSES:
+            raise ValueError(f"{PROJECTS}：项目 {pid} 的 status 是 {p['status']!r}，只能是 {' / '.join(STATUSES)}")
+    events = []
+    for n, line in enumerate((data_dir / EVENTS).read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            events.append(json.loads(line))
+        except ValueError:
+            print(f"{EVENTS} 第 {n} 行不是合法的 JSON，已跳过：{line[:80]}", file=sys.stderr)
+    return settings, projects, events
 
 
 def git(repo, *args):
@@ -102,26 +216,39 @@ def fake_repos(notes):
 
 
 def main():
-    demo = "--demo" in sys.argv
-    notes_path = HERE / ("notes.example.json" if demo else "notes.json")
-    if not notes_path.exists():
-        notes_path.write_text(json.dumps({**EMPTY_NOTES, "updated": datetime.date.today().isoformat()}, ensure_ascii=False, indent=2), encoding="utf-8")
-        print("没找到 notes.json，已建一份空的。在里面填 roots（要扫描的文件夹）和 projects，格式见 notes.example.json。")
-    notes = json.loads(notes_path.read_text(encoding="utf-8"))
-    if demo:
-        repos = fake_repos(notes)
-    else:
-        roots = [pathlib.Path(r).expanduser() for r in notes.get("roots", EMPTY_NOTES["roots"])]
-        repos = collect(roots)
-    repos.sort(key=lambda r: r["last"] or "", reverse=True)
-    repos, others = split_by_owner(repos, notes.get("owners", []))
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--demo", action="store_true")
+    ap.add_argument("--data", default=DATA_DIR, help=f"数据文件夹，默认 {DATA_DIR}")
+    args = ap.parse_args()
     today = datetime.date.today()
+    imported = False
+    if args.demo:
+        notes = json.loads((HERE / "notes.example.json").read_text(encoding="utf-8"))
+        repos = fake_repos(notes)
+        changes, projects = import_notes(notes, repos)
+        settings, events, updated, out = {**DEFAULT_SETTINGS, **changes}, [], today.isoformat(), HERE / "demo.html"
+    else:
+        data_dir = pathlib.Path(args.data).expanduser()
+        legacy = HERE / "notes.json"
+        imported = init_data(data_dir, legacy)
+        if imported:
+            print(f"已把旧的 {legacy} 导入到 {data_dir}，原文件保留，之后不再读取它。")
+        settings, projects, events = load_data(data_dir)
+        repos = collect([pathlib.Path(r).expanduser() for r in settings["roots"]])
+        updated = datetime.date.fromtimestamp((data_dir / PROJECTS).stat().st_mtime).isoformat()
+        out = data_dir / "index.html"
+    repos.sort(key=lambda r: r["last"] or "", reverse=True)
+    repos, others = split_by_owner(repos, settings["owners"])
     data = {
         "generated": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "updated": updated,
+        "imported": imported,
         "days": [(today - datetime.timedelta(d)).isoformat() for d in range(DAYS - 1, -1, -1)],
         "repos": repos,
         "others": others,
-        "notes": {**EMPTY_NOTES, **notes},
+        "settings": settings,
+        "projects": projects,
+        "events": events,
     }
     assert all(len(r["daily"]) == DAYS for r in repos + others)
     # 数据直接写进网页，单个文件就能打开（file:// 读不了旁边的 js 文件）
@@ -129,9 +256,8 @@ def main():
     strings = (HERE / "strings.json").read_text(encoding="utf-8").replace("</", "<\\/")  # 界面文案表
     template = (HERE / "template.html").read_text(encoding="utf-8")
     assert "/*DATA*/null" in template and "/*STRINGS*/null" in template
-    out = HERE / ("demo.html" if demo else "index.html")
-    out.write_text(template.replace("/*STRINGS*/null", strings).replace("/*DATA*/null", payload), encoding="utf-8")
-    print(f"{out.name}：{len(repos)} 个仓库，{sum(sum(r['daily']) for r in repos)} 个近 {DAYS} 天提交；另有 {len(others)} 个别人的仓库不计入统计")
+    write_atomic(out, template.replace("/*STRINGS*/null", strings).replace("/*DATA*/null", payload))
+    print(f"{out}：{len(repos)} 个仓库，{sum(sum(r['daily']) for r in repos)} 个近 {DAYS} 天提交；另有 {len(others)} 个别人的仓库不计入统计")
 
 
 if __name__ == "__main__":
