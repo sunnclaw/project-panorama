@@ -138,6 +138,8 @@ def load_data(data_dir):
     for key in ("activeLimit", "stalledDays"):
         if type(settings[key]) is not int or settings[key] < 0:  # type() 而不是 isinstance：true/false 不算数字
             raise ValueError(f"{SETTINGS}：{key} 是 {settings[key]!r}，必须是不小于 0 的整数")
+    if settings["stalledDays"] > 36500:  # 太大时 today - timedelta 会越过公元 1 年，derive() 崩
+        raise ValueError(f"{SETTINGS}：stalledDays 是 {settings['stalledDays']!r}，不能超过 36500（100 年）")
     projects = {}
     for pid, p in json.loads((data_dir / PROJECTS).read_text(encoding="utf-8")).items():
         projects[pid] = {"title": pid, **DEFAULT_PROJECT, **p}
@@ -156,11 +158,11 @@ def load_data(data_dir):
             continue
         try:
             event = json.loads(line.decode("utf-8-sig"))  # -sig 去掉开头的 BOM；UnicodeDecodeError 也是 ValueError
-            if not isinstance(event, dict):  # [1,2]、"x"、123 也是合法 JSON，但不是事件
+            if not isinstance(event, dict) or not isinstance(event.get("project"), str):  # [1,2]、"x"、123 也是合法 JSON，但不是事件；project 是列表会让 derive() 崩
                 raise ValueError
             events.append(event)
         except ValueError:
-            print(f"{EVENTS} 第 {n} 行不是合法的 UTF-8 JSON，已跳过：{line[:80].decode('utf-8', 'replace')}", file=sys.stderr)
+            print(f"{EVENTS} 第 {n} 行不是合法的 UTF-8 JSON 事件（要有字符串 project），已跳过：{line[:80].decode('utf-8', 'replace')}", file=sys.stderr)
     return settings, projects, events
 
 
