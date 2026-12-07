@@ -231,14 +231,14 @@ document.getElementById('mode').textContent = t(D.served ? 'mode.editable' : 'mo
 // 服务返回的错误代码按 error.<代码> 查文案，查不到就用通用的“没保存成功”
 const errorText = code => t(Object.hasOwn(window.STRINGS[LANG], `error.${code}`) ? `error.${code}` : 'error.dataError', { max: fmt(D.maxStalledDays) });
 let asking = null; // 刚完成下一步、正在问“接下来做什么”的项目 id
-// 发一个操作给本地服务（检查更新发到 /api/check-updates）；成功就换上服务返回的新状态、重画当前页（详情还开着），返回 null；失败返回给用户看的错误文字
-async function act(action, path = '/api/action') {
+// 发一个操作给本地服务（检查更新发到 /api/check-updates）；成功就换上服务返回的新状态、用 redraw 重画（默认整个当前页，详情还开着），返回 null；失败返回给用户看的错误文字
+async function act(action, path = '/api/action', redraw = mount) {
   try {
     const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action) });
     const b = await r.json().catch(() => ({}));
     if (!r.ok || !b.state) return errorText(b.error) + (b.detail ? ` (${b.detail})` : '');
     load({ ...b.state, served: true });
-    if (detail != null && !Object.hasOwn(P, detail)) location.hash = 'projects'; else mount(); // 详情里的项目被 Claude 删掉了就回看板
+    if (detail != null && !Object.hasOwn(P, detail)) location.hash = 'projects'; else redraw(); // 详情里的项目被 Claude 删掉了就回看板
     return null;
   } catch { return t('error.network'); }
 }
@@ -502,6 +502,8 @@ mod('settings', 'settings', t('settings.title'), 12, () => {
 
 // ---------- 版本和更新 ----------
 // 只有本地服务会联网检查（serve.py 读 GitHub 上的最新 Release）；静态网页只显示上次检查的结果
+// 更新相关的操作只重画“更新”模块，不动设置表单里正在填、还没保存的内容
+function redrawUpdates() { grid.querySelector('[data-id="updates"] .mbody')?.replaceWith(el('div', { class: 'mbody' }, MODS.updates.render())); }
 mod('updates', 'settings', t('updates.title'), 12, () => {
   const c = D.settings.lastUpdateCheck, msg = el('span', { class: 'err', role: 'alert' });
   const news = D.updateAvailable && [ // 有新版本时 Release 说明排在最上面
@@ -513,14 +515,14 @@ mod('updates', 'settings', t('updates.title'), 12, () => {
   if (D.served) {
     const box = el('input', { type: 'checkbox', ...(D.settings.autoCheckUpdates ? { checked: '' } : {}) });
     const btn = el('button', { type: 'button' }, t('updates.checkNow'));
-    box.onchange = async () => { // 成功时 act() 会重画整页
+    box.onchange = async () => {
       box.disabled = true; msg.textContent = '';
-      const err = await act({ type: 'settings', autoCheckUpdates: box.checked });
+      const err = await act({ type: 'settings', autoCheckUpdates: box.checked }, '/api/action', redrawUpdates);
       if (err) { msg.textContent = err; box.checked = !box.checked; box.disabled = false; }
     };
     btn.onclick = async () => {
       btn.disabled = true; btn.textContent = t('updates.checking'); msg.textContent = '';
-      const err = await act({ auto: false }, '/api/check-updates');
+      const err = await act({ auto: false }, '/api/check-updates', redrawUpdates);
       if (err) { msg.textContent = err; btn.disabled = false; btn.textContent = t('updates.checkNow'); }
     };
     controls = el('div', { class: 'edit' }, el('label', {}, box, ' ', t('updates.auto')), btn, msg);
@@ -671,7 +673,7 @@ if (D.served) fetch('/api/check-updates', { method: 'POST', headers: { 'Content-
   .then(r => r.json()).then(b => {
     if (!b.state || JSON.stringify(b.state.settings.lastUpdateCheck) === JSON.stringify(D.settings.lastUpdateCheck)) return;
     load({ ...b.state, served: true });
-    grid.querySelector('[data-id="updates"] .mbody')?.replaceWith(el('div', { class: 'mbody' }, MODS.updates.render()));
+    redrawUpdates();
   }).catch(() => {}); // 连不上本地服务时其他操作会报错，这里不用再提示
 store.load().then(s => s || !window.claude ? s : new Promise(r => setTimeout(r, 1500)).then(() => store.load())).then(saved => { // artifact 的存储刚打开时可能还没连上，再试一次
   const before = JSON.stringify(layout); if (saved) normalize(saved); if (JSON.stringify(layout) !== before) mount(); });
