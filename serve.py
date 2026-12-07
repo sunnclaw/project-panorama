@@ -10,7 +10,7 @@
   GET  /            看板页面，可以编辑；重新扫描仓库
   GET  /api/state   完整状态：设置、项目、事件、扫描结果，和静态网页里的数据一样；重新扫描仓库
   POST /api/action  执行一个操作，请求体是 JSON；成功返回 {"state": 完整状态}，失败返回 400 和 {"error": 错误代码}
-                    扫描结果用上次的：操作只改项目和事件，不用每点一下都等几秒扫描
+                    扫描结果用上次的：操作只改项目和事件，不用每点一下都等几秒扫描；改了扫描的文件夹或账号时才重新扫描
 """
 import argparse
 import json
@@ -27,7 +27,7 @@ PORT = 8765
 
 
 class ActionError(Exception):
-    """操作不合法。args[0] 是错误代码，页面按 strings.json 里的 error.<代码> 显示。"""
+    """操作不合法。args[0] 是错误代码，页面按 strings.json 里的 error.<代码> 显示；args[1] 可选，是附带的说明（比如不存在的文件夹）。"""
 
 
 def target(data_dir, action, *fields):
@@ -103,8 +103,47 @@ def decision(data_dir, action):
     record(data_dir, pid, "decision", reason, text=text)
 
 
+def is_int(v, low, high):
+    return type(v) is int and low <= v <= high  # type() 而不是 isinstance：true/false 不算数字
+
+
+def str_list(v):
+    """去掉首尾空白和空行的字符串列表；不是字符串列表就拒绝。"""
+    if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+        raise ActionError("badRequest")
+    return [x.strip() for x in v if x.strip()]
+
+
+LANGUAGES = ("", "en", "zh-CN", "zh-TW")  # "" = 跟随浏览器
+
+
+def settings(data_dir, action):
+    """改设置：{"type": "settings", 要改的键: 新值, ...}，只能改页面上那六项，没给的键不变。
+    返回改了扫描的文件夹或账号没有：改了就要重新扫描。"""
+    old = collect.load_data(data_dir)[0]
+    changes = {k: v for k, v in action.items() if k != "type"}
+    if not set(changes) <= {"boardName", "language", "activeLimit", "stalledDays", "roots", "owners"}:
+        raise ActionError("badRequest")
+    if not isinstance(changes.get("boardName", ""), str) or changes.get("language", "") not in LANGUAGES:
+        raise ActionError("badRequest")
+    if "boardName" in changes:
+        changes["boardName"] = changes["boardName"].strip()
+    if "activeLimit" in changes and not is_int(changes["activeLimit"], 1, float("inf")):
+        raise ActionError("badLimit")
+    if "stalledDays" in changes and not is_int(changes["stalledDays"], 1, 36500):  # 上限同 load_data
+        raise ActionError("badDays")
+    for key in ("roots", "owners"):
+        if key in changes:
+            changes[key] = str_list(changes[key])
+    for root in changes.get("roots", []):
+        if not pathlib.Path(root).expanduser().is_dir():
+            raise ActionError("badFolder", root)
+    collect.write_json(data_dir / collect.SETTINGS, {**old, **changes})
+    return any(k in changes and changes[k] != old[k] for k in ("roots", "owners"))
+
+
 ACTIONS = {
-    "statusChange": status_change, "setNextStep": set_next_step, "nextStepDone": next_step_done, "decision": decision,
+    "settings": settings, "statusChange": status_change, "setNextStep": set_next_step, "nextStepDone": next_step_done, "decision": decision,
     "todoDone": check_off("todos", "text", "todoDone"), "milestoneDone": check_off("milestones", "name", "milestoneDone"),
 }
 LOCK = threading.Lock()  # 同一个服务里的写入一个一个来；和 Claude 同时写时按“后写的覆盖先写的”
@@ -161,11 +200,11 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(action, dict) or action.get("type") not in ACTIONS:
                 raise ActionError("badRequest")
             with LOCK:
-                ACTIONS[action["type"]](self.server.data_dir, action)
-                state = self.server.state(rescan=False)
+                rescan = ACTIONS[action["type"]](self.server.data_dir, action)  # 只有改设置时可能返回 True
+                state = self.server.state(rescan=bool(rescan))
                 collect.write_atomic(self.server.data_dir / "index.html", collect.render(state))  # 双击打开的静态网页也是最新的
         except ActionError as e:
-            return self.send(400, {"error": e.args[0]})
+            return self.send(400, {"error": e.args[0], **({"detail": e.args[1]} if len(e.args) > 1 else {})})
         except Exception as e:  # 数据文件坏了、磁盘写不进去：告诉页面，服务继续跑
             self.log_error("%s 失败：%r", action.get("type"), e)
             return self.send(500, {"error": "dataError", "detail": str(e)})

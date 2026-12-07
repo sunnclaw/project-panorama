@@ -27,6 +27,7 @@ class DataFolderTest(unittest.TestCase):
         self.assertEqual(settings["activeLimit"], 3)
         self.assertEqual(settings["stalledDays"], 14)
         self.assertTrue(settings["autoCheckUpdates"])
+        self.assertEqual(settings["roots"], [])  # 没有扫描的文件夹：页面直接打开设置页，引导先填文件夹
         self.assertEqual(projects, {})
         self.assertEqual(events, [])
         self.assertTrue((self.data / "events.jsonl").exists())

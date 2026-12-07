@@ -187,6 +187,87 @@ class ServerTest(unittest.TestCase):
                 self.assertEqual(status, 500)
                 self.assertIn(detail, page)
 
+    def settings_file(self):
+        return json.loads((self.data / "settings.json").read_text(encoding="utf-8"))
+
+    def test_settings_are_saved_and_survive_a_restart(self):
+        changes = {"boardName": " 我的看板 ", "language": "zh-TW", "activeLimit": 5, "stalledDays": 7,
+                   "roots": [str(self.tmp / "code"), " "], "owners": ["alice", " bob ", ""]}
+        status, body = self.request("/api/action", {"type": "settings", **changes})
+        self.assertEqual(status, 200)
+        expected = {"boardName": "我的看板", "language": "zh-TW", "activeLimit": 5, "stalledDays": 7,
+                    "roots": [str(self.tmp / "code")], "owners": ["alice", "bob"]}
+        self.assertEqual({k: body["state"]["settings"][k] for k in expected}, expected)
+        self.assertEqual({k: self.settings_file()[k] for k in expected}, expected)
+        self.assertTrue(self.settings_file()["autoCheckUpdates"])  # 没改的键保留
+        restarted = serve.make_server(self.data, 0)
+        self.addCleanup(restarted.server_close)
+        self.assertEqual({k: restarted.state(rescan=True)["settings"][k] for k in expected}, expected)
+        self.assertEqual(self.events(), [])  # 改设置不是事件
+
+    def test_saving_only_some_settings_keeps_the_rest(self):
+        self.request("/api/action", {"type": "settings", "activeLimit": 2})
+        self.assertEqual(self.request("/api/action", {"type": "settings", "language": ""})[0], 200)
+        self.assertEqual((self.settings_file()["activeLimit"], self.settings_file()["language"]), (2, ""))
+
+    def test_invalid_settings_are_rejected_with_a_reason_and_change_nothing(self):
+        before = (self.data / "settings.json").read_bytes()
+        missing = str(self.tmp / "nope")
+        for body, error in [
+            ({"activeLimit": 0}, {"error": "badLimit"}),
+            ({"activeLimit": True}, {"error": "badLimit"}),
+            ({"activeLimit": 2.5}, {"error": "badLimit"}),
+            ({"stalledDays": 0}, {"error": "badDays"}),
+            ({"stalledDays": 36501}, {"error": "badDays"}),
+            ({"stalledDays": "7"}, {"error": "badDays"}),
+            ({"roots": [str(self.tmp / "code"), missing]}, {"error": "badFolder", "detail": missing}),
+            ({"roots": str(self.tmp / "code")}, {"error": "badRequest"}),
+            ({"owners": ["a", 3]}, {"error": "badRequest"}),
+            ({"language": "fr"}, {"error": "badRequest"}),
+            ({"boardName": None}, {"error": "badRequest"}),
+            ({"lastUpdateCheck": "x"}, {"error": "badRequest"}),
+        ]:
+            with self.subTest(body=body):
+                self.assertEqual(self.request("/api/action", {"type": "settings", **body}), (400, error))
+        self.assertEqual((self.data / "settings.json").read_bytes(), before)
+
+    def make_repo(self, name, origin=None):
+        repo = self.tmp / "code" / name
+        repo.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True, capture_output=True)
+        if origin:
+            subprocess.run(["git", "remote", "add", "origin", origin], cwd=repo, check=True, capture_output=True)
+        return repo
+
+    def test_changing_roots_or_owners_rescans(self):
+        self.request("/api/state")
+        other = self.tmp / "other"
+        other.mkdir()
+        (other / "late").mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=other / "late", check=True, capture_output=True)
+        self.make_repo("lib", "https://github.com/someone/lib.git")
+        # 只改上限：用上次的扫描结果，code 里新建的 lib 还看不到
+        _, body = self.request("/api/action", {"type": "settings", "activeLimit": 4})
+        self.assertEqual(body["state"]["repos"], [])
+        _, body = self.request("/api/action", {"type": "settings", "roots": [str(self.tmp / "code"), str(other)]})
+        self.assertEqual(sorted(r["name"] for r in body["state"]["repos"]), ["late", "lib"])
+        _, body = self.request("/api/action", {"type": "settings", "owners": ["me"]})
+        self.assertEqual([r["name"] for r in body["state"]["others"]], ["lib"])
+        self.assertEqual([r["name"] for r in body["state"]["repos"]], ["late"])
+
+    def test_changing_limit_or_stalled_days_recomputes_needs_review(self):
+        recent = (collect.datetime.datetime.now() - collect.datetime.timedelta(days=5)).isoformat(timespec="seconds")
+        collect.write_json(self.data / "projects.json", {
+            pid: {"title": pid, "status": "active", "nextStep": "x"} for pid in ("a", "b")})
+        with open(self.data / "events.jsonl", "w", encoding="utf-8") as f:
+            for pid in ("a", "b"):
+                f.write(json.dumps({"project": pid, "at": recent, "by": "you", "type": "decision", "text": "y"}) + "\n")
+        self.assertEqual(self.request("/api/state")[1]["needsReview"], [])
+        _, body = self.request("/api/action", {"type": "settings", "activeLimit": 1})
+        self.assertEqual(body["state"]["needsReview"], [{"project": p, "reasons": ["overLimit"]} for p in ("a", "b")])
+        _, body = self.request("/api/action", {"type": "settings", "activeLimit": 2, "stalledDays": 3})
+        self.assertEqual(body["state"]["needsReview"], [{"project": p, "reasons": ["stalled"]} for p in ("a", "b")])
+
     def test_event_appended_by_hand_without_newline_stays_separate(self):
         (self.data / "events.jsonl").write_text('{"project": "moss", "type": "decision", "text": "手写"}', encoding="utf-8")
         self.request("/api/action", {"type": "statusChange", "project": "moss", "status": "paused"})
