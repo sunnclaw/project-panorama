@@ -19,6 +19,7 @@ import sys
 import tempfile
 
 HERE = pathlib.Path(__file__).parent
+VERSION = "0.2.0"  # 语义化版本；发版时和 changelog.json 最上面那条一起改，再打 tag v<版本号>
 DAYS = 30
 DEPTH = 2  # roots 下面往里找几层仓库
 SKIP_DIRS = {"node_modules", "venv", "__pycache__"}
@@ -35,7 +36,9 @@ SKIP_DIRS = {"node_modules", "venv", "__pycache__"}
 #   roots             要扫描的文件夹，可以用 ~；第一次运行时为空，页面直接打开设置页让用户先填
 #   owners            我的账号（GitHub 用户名），origin 不属于这些账号的仓库算别人的
 #   autoCheckUpdates  是否自动检查更新
-#   lastUpdateCheck   上次检查更新的时间和结果，null = 还没检查过
+#   lastUpdateCheck   上次检查更新的时间和结果，null = 还没检查过；由 serve.py 写：
+#                     {"at": ISO 本地时间, "ok": true, "latest": "0.3.0", "notes": Release 说明, "zip": 下载链接或 null}
+#                     检查失败时是 {"at": ..., "ok": false}
 #
 # projects.json  { "<项目 id>": 项目 }，id 是稳定的键，不随名称改变：
 #   title       名称
@@ -326,6 +329,22 @@ def derive(settings, projects, events, stats, today):
     }
 
 
+def version_tuple(v):
+    """"v0.10.0" 或 "0.10.0" → (0, 10, 0)，按数字比大小（v0.10.0 比 v0.9.0 新）；格式不对抛 ValueError。"""
+    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", v)
+    if not m:
+        raise ValueError(f"不是 x.y.z 形式的版本号：{v!r}")
+    return tuple(int(x) for x in m.groups())
+
+
+def update_available(check):
+    """上次检查到的版本比当前版本新吗。设置文件可能被手改，格式不对就当没有。"""
+    try:
+        return bool(check["ok"]) and version_tuple(check["latest"]) > version_tuple(VERSION)
+    except (TypeError, KeyError, ValueError):
+        return False
+
+
 def build(settings, projects, events, repos, updated, imported=False):
     """把设置、项目、事件和扫描结果合成页面数据（也是本地服务返回的完整状态）。"""
     today = datetime.date.today()
@@ -336,6 +355,8 @@ def build(settings, projects, events, repos, updated, imported=False):
         "generated": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
         "updated": updated,
         "imported": imported,
+        "version": VERSION,
+        "updateAvailable": update_available(settings["lastUpdateCheck"]),
         "days": [(today - datetime.timedelta(d)).isoformat() for d in range(DAYS - 1, -1, -1)],
         **groups,  # projectStats / repos / unassigned / others
         **derive(settings, projects, events, groups["projectStats"], today),
@@ -358,12 +379,13 @@ def load_state(data_dir, imported=False, repos=None):
 
 
 def render(data):
-    """把页面数据和文案表填进模板，返回整页 HTML。数据直接写进网页，单个文件就能打开（file:// 读不了旁边的 js 文件）。"""
+    """把页面数据、文案表和更新记录填进模板，返回整页 HTML。都直接写进网页，单个文件就能打开（file:// 读不了旁边的 js 文件），不联网也能看更新记录。"""
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
-    strings = (HERE / "strings.json").read_text(encoding="utf-8").replace("</", "<\\/")  # 界面文案表
+    embed = lambda name: (HERE / name).read_text(encoding="utf-8").replace("</", "<\\/")
     template = (HERE / "template.html").read_text(encoding="utf-8")
-    assert "/*DATA*/null" in template and "/*STRINGS*/null" in template
-    return template.replace("/*STRINGS*/null", strings).replace("/*DATA*/null", payload)
+    assert all(f"/*{k}*/null" in template for k in ("DATA", "STRINGS", "CHANGELOG"))
+    return (template.replace("/*STRINGS*/null", embed("strings.json")).replace("/*CHANGELOG*/null", embed("changelog.json"))
+            .replace("/*DATA*/null", payload))
 
 
 def main():

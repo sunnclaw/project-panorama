@@ -165,7 +165,7 @@ class CommandLineTest(unittest.TestCase):
         self.code, self.home = self.tmp / "code", self.tmp / "home"
         self.code.mkdir()
         self.home.mkdir()
-        for name in ("collect.py", "template.html", "strings.json"):
+        for name in ("collect.py", "template.html", "strings.json", "changelog.json"):
             shutil.copy(HERE / name, self.code)
 
     def run_collect(self, *args):
@@ -178,7 +178,7 @@ class CommandLineTest(unittest.TestCase):
         self.assertTrue((data / "settings.json").exists())
         self.assertTrue((data / "index.html").exists())
         self.assertFalse((self.home / ".project-panorama").exists())
-        self.assertEqual(sorted(p.name for p in self.code.iterdir()), ["collect.py", "strings.json", "template.html"])
+        self.assertEqual(sorted(p.name for p in self.code.iterdir()), ["changelog.json", "collect.py", "strings.json", "template.html"])
 
     def test_default_location_and_events_reach_the_page(self):
         self.run_collect()

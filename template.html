@@ -81,6 +81,7 @@ svg text { fill: var(--text-2); font-size: 11px; }
 .edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 12px; }
 .edit select, .edit input, .edit button { font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
 .edit input { flex: 1; min-width: 8em; }
+.edit input[type=checkbox] { flex: none; min-width: 0; }
 /* 设置页：一项一行，标签在上 */
 .edit textarea { font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; resize: vertical; }
 fieldset.edit { border: 0; padding: 0; margin: 0; }
@@ -168,7 +169,7 @@ ol.timeline time { color: var(--text-2); font-size: 13px; margin-right: 8px; fon
 </main>
 <nav id="dock"><div id="pill"></div></nav>
 <div id="tip"></div>
-<script>window.DATA = /*DATA*/null; window.STRINGS = /*STRINGS*/null;</script>
+<script>window.DATA = /*DATA*/null; window.STRINGS = /*STRINGS*/null; window.CHANGELOG = /*CHANGELOG*/null;</script>
 <script>
 // 页面数据。本地服务每次操作成功后返回新的完整状态，由 load() 换上，再 mount() 重画当前页
 let D, P, tracked, todos, EVENTS;
@@ -231,10 +232,10 @@ const ERRORS = { unknownProject: t('error.unknownProject'), badStatus: t('error.
   noNextStep: t('error.noNextStep'), unknownItem: t('error.unknownItem'), emptyText: t('error.emptyText'),
   badLimit: t('error.badLimit'), badDays: t('error.badDays'), badFolder: t('error.badFolder') };
 let asking = null; // 刚完成下一步、正在问“接下来做什么”的项目 id
-// 发一个操作给本地服务；成功就换上服务返回的新状态、重画当前页（详情还开着），返回 null；失败返回给用户看的错误文字
-async function act(action) {
+// 发一个操作给本地服务（检查更新发到 /api/check-updates）；成功就换上服务返回的新状态、重画当前页（详情还开着），返回 null；失败返回给用户看的错误文字
+async function act(action, path = '/api/action') {
   try {
-    const r = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action) });
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action) });
     const b = await r.json().catch(() => ({}));
     if (!r.ok || !b.state) return (ERRORS[b.error] || ERRORS.dataError) + (b.detail ? ` (${b.detail})` : '');
     load({ ...b.state, served: true });
@@ -499,7 +500,38 @@ mod('settings', 'settings', t('settings.title'), 12, () => {
     activeLimit: Number(limit.value), stalledDays: Number(days.value), roots: lines(roots.value), owners: lines(owners.value) }),
   () => lang.value !== s.language ? location.reload() : firstRun && D.settings.roots.length ? go('overview') : say(t('settings.saved'))); // 第一次填好文件夹、扫描完就去总览
 });
-// 票 09 的“更新”部分（版本号、检查更新、更新记录）作为 mod('updates', 'settings', ...) 加在这里，排在设置后面
+
+// ---------- 版本和更新 ----------
+// 只有本地服务会联网检查（serve.py 读 GitHub 上的最新 Release）；静态网页只显示上次检查的结果
+mod('updates', 'settings', t('updates.title'), 12, () => {
+  const c = D.settings.lastUpdateCheck, msg = el('span', { class: 'err', role: 'alert' });
+  const news = D.updateAvailable && [ // 有新版本时 Release 说明排在最上面
+    el('h4', {}, t('updates.available', { version: c.latest })), el('div', { style: 'white-space:pre-wrap' }, c.notes),
+    el('p', { class: 'sub' }, t('updates.how'), ' ', c.zip ? el('a', { href: c.zip, target: '_blank', rel: 'noopener' }, t('updates.zip')) : null)];
+  const status = !c ? t('updates.never') : !c.ok ? t('updates.failed') : D.updateAvailable ? null
+    : t('updates.upToDate', { at: fmtDate(String(c.at), { dateStyle: 'medium', timeStyle: 'short' }) });
+  let controls = el('div', { class: 'sub' }, t('updates.readonly'));
+  if (D.served) {
+    const box = el('input', { type: 'checkbox', ...(D.settings.autoCheckUpdates ? { checked: '' } : {}) });
+    const btn = el('button', { type: 'button' }, t('updates.checkNow'));
+    box.onchange = async () => { // 成功时 act() 会重画整页
+      box.disabled = true; msg.textContent = '';
+      const err = await act({ type: 'settings', autoCheckUpdates: box.checked });
+      if (err) { msg.textContent = err; box.checked = !box.checked; box.disabled = false; }
+    };
+    btn.onclick = async () => {
+      btn.disabled = true; btn.textContent = t('updates.checking'); msg.textContent = '';
+      const err = await act({ auto: false }, '/api/check-updates');
+      if (err) { msg.textContent = err; btn.disabled = false; btn.textContent = t('updates.checkNow'); }
+    };
+    controls = el('div', { class: 'edit' }, el('label', {}, box, ' ', t('updates.auto')), btn, msg);
+  }
+  return [news, el('div', {}, t('updates.version', { version: D.version })), status ? el('div', { class: 'sub' }, status) : null,
+    controls, el('p', { class: 'sub' }, t('updates.privacy'))];
+});
+// 更新记录随代码一起嵌进网页（collect.render），不联网也能看
+mod('changelog', 'settings', t('changelog.title'), 12, () => window.CHANGELOG[LANG].map(v =>
+  [el('h4', {}, 'v' + v.version + (v.version === D.version ? t('changelog.current') : '')), el('ul', {}, v.changes.map(x => el('li', {}, x)))]));
 
 // ---------- 布局：保存、排序、改尺寸 ----------
 const VIEWS = [
@@ -635,6 +667,12 @@ function route() {
 addEventListener('hashchange', route);
 if (!location.hash && !D.settings.roots.length) history.replaceState(null, '', '#settings'); // 第一次运行，还没有扫描的文件夹：先去设置页填
 normalize(null); route();
+// 由服务打开时，请它按需自动检查更新：关了自动检查或今天查过就不联网。查到新结果、而且正停在设置页才重画，免得打断别的页上正在填的表单
+if (D.served) fetch('/api/check-updates', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"auto":true}' })
+  .then(r => r.json()).then(b => {
+    if (!b.state || JSON.stringify(b.state.settings.lastUpdateCheck) === JSON.stringify(D.settings.lastUpdateCheck)) return;
+    load({ ...b.state, served: true }); if (view === 'settings' && !detail) mount();
+  }).catch(() => {}); // 连不上本地服务时其他操作会报错，这里不用再提示
 store.load().then(s => s || !window.claude ? s : new Promise(r => setTimeout(r, 1500)).then(() => store.load())).then(saved => { // artifact 的存储刚打开时可能还没连上，再试一次
   const before = JSON.stringify(layout); if (saved) normalize(saved); if (JSON.stringify(layout) !== before) mount(); });
 </script>

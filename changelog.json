@@ -1,0 +1,80 @@
+{
+  "en": [
+    {
+      "version": "0.2.0",
+      "changes": [
+        "Projects are now separate from repos: a project can link several repos, plain folders or nothing at all, and every worktree of a linked repo counts automatically.",
+        "New board with five statuses (Idea, Active, Paused, Done, Dropped) and a limit on active projects.",
+        "Needs review flags stalled projects, active projects without a next step and projects over the active limit; Do now lists every next step.",
+        "Every status change, decision, finished milestone, next step and to-do is recorded as an event, and each project has its own timeline.",
+        "Run python3 serve.py to edit on the page: change status, write the next step, check off to-dos and milestones, record decisions. The static page stays read-only.",
+        "Your data now lives in ~/.project-panorama/, apart from the code. An old notes.json is imported once and kept.",
+        "New Settings page: board name, language, active limit, stalled days, folders to scan and your accounts.",
+        "The interface is available in English, Simplified Chinese and Traditional Chinese.",
+        "Version number, update check (at most once a day, can be turned off) and this changelog on the Settings page."
+      ]
+    },
+    {
+      "version": "0.1.0",
+      "changes": [
+        "First public version: a local dashboard of the git repos on your machine, with Overview, Projects and Repos pages.",
+        "Charts for commits in the last 30 days, milestone progress, who does the to-dos and uncommitted files.",
+        "Drag modules to rearrange them and drag their corner to resize; the layout is saved in the browser.",
+        "Finds repos nested in subfolders and worktrees, and lists repos owned by others separately.",
+        "A daily briefing prompt for a scheduled Claude Code task."
+      ]
+    }
+  ],
+  "zh-CN": [
+    {
+      "version": "0.2.0",
+      "changes": [
+        "项目和仓库分开了：一个项目可以关联多个仓库、普通文件夹，或者什么都不关联；关联仓库的所有 worktree 自动算在内。",
+        "新增看板：按想法、进行中、暂停、完成、放弃五种状态分列，进行中的项目有上限。",
+        "需要回顾：标出停滞的项目、没有下一步的进行中项目和超出上限的项目；“现在最该做的”列出所有下一步。",
+        "改状态、做决定、完成里程碑、下一步和待办都会记成一条事件，每个项目有自己的时间线。",
+        "运行 python3 serve.py 就能在页面上编辑：改状态、写下一步、勾待办和里程碑、记决定。静态网页仍然只读。",
+        "数据改放在 ~/.project-panorama/，和代码分开。旧的 notes.json 会自动导入一次，原文件保留。",
+        "新增设置页：看板名称、语言、进行中上限、停滞天数、扫描的文件夹和自己的账号。",
+        "界面支持 English、简体中文、繁體中文。",
+        "设置页显示版本号和这份更新记录，并且可以检查更新（每天最多自动检查一次，可以关掉）。"
+      ]
+    },
+    {
+      "version": "0.1.0",
+      "changes": [
+        "第一个公开版本：本机 git 仓库的看板，分总览、项目、仓库三页。",
+        "图表：近 30 天提交、里程碑进度、待办分工、没提交的文件。",
+        "拖模块标题换位置，拖右下角改尺寸，布局存在浏览器里。",
+        "能找到子文件夹里的仓库和 worktree，别人的仓库单独列出。",
+        "附带一段给 Claude Code 定时任务用的每日简报提示词。"
+      ]
+    }
+  ],
+  "zh-TW": [
+    {
+      "version": "0.2.0",
+      "changes": [
+        "專案和儲存庫分開了：一個專案可以關聯多個儲存庫、一般資料夾，或者什麼都不關聯；關聯儲存庫的所有 worktree 自動算在內。",
+        "新增看板：按想法、進行中、暫停、完成、放棄五種狀態分欄，進行中的專案有上限。",
+        "需要回顧：標出停滯的專案、沒有下一步的進行中專案和超出上限的專案；「現在最該做的」列出所有下一步。",
+        "改狀態、做決定、完成里程碑、下一步和待辦都會記成一筆事件，每個專案有自己的時間軸。",
+        "執行 python3 serve.py 就能在頁面上編輯：改狀態、寫下一步、勾選待辦和里程碑、記錄決定。靜態網頁仍然唯讀。",
+        "資料改放在 ~/.project-panorama/，和程式碼分開。舊的 notes.json 會自動匯入一次，原檔案保留。",
+        "新增設定頁：看板名稱、語言、進行中上限、停滯天數、掃描的資料夾和自己的帳號。",
+        "介面支援 English、简体中文、繁體中文。",
+        "設定頁顯示版本號和這份更新紀錄，並且可以檢查更新（每天最多自動檢查一次，可以關閉）。"
+      ]
+    },
+    {
+      "version": "0.1.0",
+      "changes": [
+        "第一個公開版本：本機 git 儲存庫的看板，分總覽、專案、儲存庫三頁。",
+        "圖表：近 30 天提交、里程碑進度、待辦分工、沒提交的檔案。",
+        "拖曳模組標題換位置，拖曳右下角改尺寸，版面存在瀏覽器裡。",
+        "能找到子資料夾裡的儲存庫和 worktree，別人的儲存庫單獨列出。",
+        "附帶一段給 Claude Code 排程任務用的每日簡報提示詞。"
+      ]
+    }
+  ]
+}
