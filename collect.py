@@ -146,12 +146,19 @@ def load_data(data_dir):
         paths = projects[pid]["paths"]
         if not isinstance(paths, list) or not all(isinstance(x, str) for x in paths):
             raise ValueError(f"{PROJECTS}：项目 {pid} 的 paths 是 {paths!r}，必须是路径字符串的列表，如 [\"D:/Dev/x\"]")
+        if projects[pid]["nextStep"] is None:  # 手改或 Claude 写成 null：当作没有下一步
+            projects[pid]["nextStep"] = ""
+        if not isinstance(projects[pid]["nextStep"], str):
+            raise ValueError(f"{PROJECTS}：项目 {pid} 的 nextStep 是 {p['nextStep']!r}，必须是字符串，没有就写 \"\"")
     events = []
     for n, line in enumerate((data_dir / EVENTS).read_bytes().splitlines(), 1):  # 逐行解码：手写追加的某行不是 UTF-8 也只跳过这一行
         if not line.strip():
             continue
         try:
-            events.append(json.loads(line.decode("utf-8-sig")))  # -sig 去掉开头的 BOM；UnicodeDecodeError 也是 ValueError
+            event = json.loads(line.decode("utf-8-sig"))  # -sig 去掉开头的 BOM；UnicodeDecodeError 也是 ValueError
+            if not isinstance(event, dict):  # [1,2]、"x"、123 也是合法 JSON，但不是事件
+                raise ValueError
+            events.append(event)
         except ValueError:
             print(f"{EVENTS} 第 {n} 行不是合法的 UTF-8 JSON，已跳过：{line[:80].decode('utf-8', 'replace')}", file=sys.stderr)
     return settings, projects, events
