@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>项目全景</title>
+<title></title>
 <style>
 :root {
   color-scheme: light;
@@ -117,15 +117,28 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 </head>
 <body>
 <main>
-  <h1>项目全景</h1>
+  <h1></h1>
   <div class="sub"><span id="stamp"></span><span id="saved"></span></div>
   <div id="grid"></div>
 </main>
-<nav id="dock" aria-label="页面"><div id="pill"></div></nav>
+<nav id="dock"><div id="pill"></div></nav>
 <div id="tip"></div>
-<script>window.DATA = /*DATA*/null;</script>
+<script>window.DATA = /*DATA*/null; window.STRINGS = /*STRINGS*/null;</script>
 <script>
 const D = window.DATA, N = D.notes;
+// 界面文字全在 strings.json（en / zh-CN / zh-TW 键名相同），按浏览器首选语言选，不是这三种就用 English
+const LANG = (l => /^zh-(tw|hk|mo|hant)\b/i.test(l) ? 'zh-TW' : /^zh\b/i.test(l) ? 'zh-CN' : 'en')(navigator.language || '');
+const t = (key, vars = {}) => window.STRINGS[LANG][key].replace(/\{(\w+)\}/g, (_, k) => vars[k]);
+const fmt = n => new Intl.NumberFormat(LANG).format(n);
+// 'YYYY-MM-DD' 按 UTC 解析，所以也按 UTC 显示，免得时区把日期挪一天；解析不了的原样返回
+const fmtDate = (s, opts = { dateStyle: 'medium' }) => {
+  const d = new Date(s.length > 10 ? s.replace(' ', 'T') : s);
+  return isNaN(d) ? s : new Intl.DateTimeFormat(LANG, s.length > 10 ? opts : { ...opts, timeZone: 'UTC' }).format(d);
+};
+document.documentElement.lang = LANG;
+document.title = t('title');
+document.querySelector('h1').textContent = t('title');
+document.getElementById('dock').setAttribute('aria-label', t('nav.label'));
 const SVG = 'http://www.w3.org/2000/svg';
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const EASE = 'cubic-bezier(.2,.8,.2,1)';
@@ -145,52 +158,52 @@ function hover(e, text) {
 const sum = a => a.reduce((x, y) => x + y, 0);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const daysAgo = d => d ? Math.round((new Date(D.generated.slice(0, 10)) - new Date(d)) / 864e5) : null;
-const ago = d => { const n = daysAgo(d); return n == null ? '没有提交' : n === 0 ? '今天' : n + ' 天前'; };
+const ago = d => { const n = daysAgo(d); return n == null ? t('ago.never') : n === 0 ? t('ago.today') : n === 1 ? t('ago.yesterday') : t('ago.days', { n: fmt(n) }); };
 const title = r => N.projects[r.name]?.title || r.name;
 const tracked = D.repos.filter(r => N.projects[r.name]).sort((a, b) => (N.projects[a.name].status !== 'active') - (N.projects[b.name].status !== 'active'));
 const todos = tracked.flatMap(r => N.projects[r.name].todos);
 const mine = t => t.who === '你';
-document.getElementById('stamp').textContent = `数据更新于 ${D.generated} · 判断更新于 ${N.updated} · 拖标题换位置，拖右下角改尺寸`;
+document.getElementById('stamp').textContent = t('stamp', { generated: fmtDate(D.generated, { dateStyle: 'medium', timeStyle: 'short' }), updated: fmtDate(N.updated) });
 
 function countUp(node, n) {
-  if (RM) return void (node.textContent = n);
+  if (RM) return void (node.textContent = fmt(n));
   const t0 = performance.now();
-  (function tick(t) { const p = clamp((t - t0) / 700, 0, 1); node.textContent = Math.round(n * (1 - (1 - p) ** 3)); if (p < 1) requestAnimationFrame(tick); })(t0);
+  (function tick(t) { const p = clamp((t - t0) / 700, 0, 1); node.textContent = fmt(Math.round(n * (1 - (1 - p) ** 3))); if (p < 1) requestAnimationFrame(tick); })(t0);
 }
 function ring(done, total) {
   const r = 34, c = 2 * Math.PI * r, arc = el('circle', { cx: 42, cy: 42, r, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 8, 'stroke-linecap': 'round', 'stroke-dasharray': `${c * done / total} ${c}`, transform: 'rotate(-90 42 42)' });
   if (!RM) arc.animate([{ strokeDasharray: `0 ${c}` }, { strokeDasharray: `${c * done / total} ${c}` }], { duration: 900, delay: 200, easing: EASE, fill: 'backwards' });
-  return el('svg', { class: 'ring', viewBox: '0 0 84 84', role: 'img', 'aria-label': `完成 ${done}/${total}` },
+  return el('svg', { class: 'ring', viewBox: '0 0 84 84', role: 'img', 'aria-label': t('ring.label', { done: fmt(done), total: fmt(total) }) },
     el('circle', { cx: 42, cy: 42, r, fill: 'none', stroke: 'var(--line)', 'stroke-width': 8 }), arc,
-    el('text', { x: 42, y: 47, 'text-anchor': 'middle' }, `${done}/${total}`));
+    el('text', { x: 42, y: 47, 'text-anchor': 'middle' }, `${fmt(done)}/${fmt(total)}`));
 }
 
 // ---------- 模块 ----------
 const MODS = {};
 const mod = (id, view, title, w, render) => MODS[id] = { id, view, title, w, render };
 
-mod('kpi', 'overview', '一眼看全', 12, () => el('div', { class: 'kpis' }, [
-  [tracked.filter(r => N.projects[r.name].status === 'active').length, '正在推进的项目'],
-  [todos.filter(mine).length, '等你办的事'],
-  [todos.length - todos.filter(mine).length, 'Claude 可以办的事'],
-  [sum(D.repos.map(r => r.ahead || 0)), '没推送的提交'],
-  [sum(D.repos.map(r => r.dirty)), '没提交的文件'],
+mod('kpi', 'overview', t('kpi.title'), 12, () => el('div', { class: 'kpis' }, [
+  [tracked.filter(r => N.projects[r.name].status === 'active').length, t('kpi.active')],
+  [todos.filter(mine).length, t('kpi.yours')],
+  [todos.length - todos.filter(mine).length, t('kpi.claude')],
+  [sum(D.repos.map(r => r.ahead || 0)), t('kpi.unpushed')],
+  [sum(D.repos.map(r => r.dirty)), t('kpi.dirty')],
 ].map(([n, label]) => { const b = el('b', {}, '0'); countUp(b, n); return el('div', { class: 'kpi' }, b, el('span', {}, label)); })));
 
-mod('focus', 'overview', '现在最该做的', 5, () => el('ol', { class: 'focus' }, N.focus.map(f => el('li', {}, f))));
+mod('focus', 'overview', t('focus.title'), 5, () => el('ol', { class: 'focus' }, N.focus.map(f => el('li', {}, f))));
 
-mod('activity', 'overview', '近 30 天的提交', 7, () => {
+mod('activity', 'overview', t('activity.title'), 7, () => {
   const top = [...D.repos].filter(r => sum(r.daily)).sort((a, b) => sum(b.daily) - sum(a.daily));
   const series = top.slice(0, 3).map((r, i) => ({ name: title(r), daily: r.daily, color: `var(--s${i + 1})` }));
   const rest = top.slice(3);
-  if (rest.length) series.push({ name: '其他', daily: D.days.map((_, i) => sum(rest.map(r => r.daily[i]))), color: 'var(--s-other)' });
+  if (rest.length) series.push({ name: t('activity.other'), daily: D.days.map((_, i) => sum(rest.map(r => r.daily[i]))), color: 'var(--s-other)' });
   const W = 640, H = 240, L = 30, B = 22, n = D.days.length, step = (W - L) / n, bw = step - 6;
   const totals = D.days.map((_, i) => sum(series.map(s => s.daily[i])));
   const max = Math.max(4, Math.ceil(Math.max(...totals) / 20) * 20), y = v => (H - B) * (1 - v / max);
-  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': '近 30 天每天的提交数' });
-  for (let t = 0; t <= max; t += max / 4) svg.append(
-    el('line', { x1: L, x2: W, y1: y(t), y2: y(t), stroke: 'var(--line)' }),
-    el('text', { x: L - 6, y: y(t) + 4, 'text-anchor': 'end' }, String(t)));
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': t('activity.label') });
+  for (let v = 0; v <= max; v += max / 4) svg.append(
+    el('line', { x1: L, x2: W, y1: y(v), y2: y(v), stroke: 'var(--line)' }),
+    el('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end' }, fmt(v)));
   D.days.forEach((d, i) => {
     const x = L + i * step + 3; let acc = 0;
     series.forEach(s => {
@@ -198,28 +211,28 @@ mod('activity', 'overview', '近 30 天的提交', 7, () => {
       svg.append(el('rect', { class: 'growY', style: `--d:${i}`, x, y: y(acc + v), width: bw, height: Math.max(y(0) - y(v) - 2, 1), rx: 3, fill: s.color })); // 段间留 2px
       acc += v;
     });
-    if (i % 5 === 4 || i === n - 1) svg.append(el('text', { x: x + bw / 2, y: H - 6, 'text-anchor': 'middle' }, d.slice(5).replace('-', '/')));
+    if (i % 5 === 4 || i === n - 1) svg.append(el('text', { x: x + bw / 2, y: H - 6, 'text-anchor': 'middle' }, fmtDate(d, { month: 'numeric', day: 'numeric' })));
     const hit = el('rect', { class: 'hit', x: L + i * step, y: 0, width: step, height: H - B });
-    hover(hit, `${d}　共 ${totals[i]} 个提交` + series.filter(s => s.daily[i]).map(s => `\n${s.name}　${s.daily[i]}`).join(''));
+    hover(hit, t('activity.tip', { date: fmtDate(d), n: fmt(totals[i]) }) + series.filter(s => s.daily[i]).map(s => `\n${s.name}　${fmt(s.daily[i])}`).join(''));
     svg.append(hit);
   });
-  return [el('div', { class: 'legend' }, series.map(s => el('span', {}, el('i', { style: `background:${s.color}` }), `${s.name} ${sum(s.daily)}`))), svg];
+  return [el('div', { class: 'legend' }, series.map(s => el('span', {}, el('i', { style: `background:${s.color}` }), `${s.name} ${fmt(sum(s.daily))}`))), svg];
 });
 
-mod('progress', 'overview', '里程碑进度', 6, () => tracked.filter(r => N.projects[r.name].milestones.length).map(r => {
+mod('progress', 'overview', t('progress.title'), 6, () => tracked.filter(r => N.projects[r.name].milestones.length).map(r => {
   const p = N.projects[r.name], done = p.milestones.filter(m => m.done).length, next = p.milestones.find(m => !m.done);
-  return el('div', { class: 'prog' }, ring(done, p.milestones.length), el('div', {}, el('b', {}, p.title), el('div', { class: 'sub' }, p.stage + (next ? ` · 下一步：${next.name}` : ''))));
+  return el('div', { class: 'prog' }, ring(done, p.milestones.length), el('div', {}, el('b', {}, p.title), el('div', { class: 'sub' }, p.stage + (next ? ' · ' + t('milestone.next', { name: next.name }) : ''))));
 }));
 
-mod('split', 'overview', '待办分工', 6, () => {
+mod('split', 'overview', t('split.title'), 6, () => {
   const rows = tracked.filter(r => N.projects[r.name].todos.length), max = Math.max(...rows.map(r => N.projects[r.name].todos.length));
   return [
-    el('div', { class: 'legend' }, el('span', {}, el('i', { style: 'background:var(--s2)' }), '等你办'), el('span', {}, el('i', { style: 'background:var(--s1)' }), 'Claude 可以办')),
+    el('div', { class: 'legend' }, el('span', {}, el('i', { style: 'background:var(--s2)' }), t('split.yours')), el('span', {}, el('i', { style: 'background:var(--s1)' }), t('split.claude'))),
     el('div', { class: 'rows' }, rows.map((r, i) => {
-      const t = N.projects[r.name].todos, you = t.filter(mine).length, ai = t.length - you;
-      const stack = el('div', { class: 'stack growX', style: `--d:${i};width:${t.length / max * 100}%` }, el('i', { style: `flex:${you};background:var(--s2)` }), el('i', { style: `flex:${ai};background:var(--s1)` }));
-      hover(stack, `${title(r)}\n等你办　${you}\nClaude 可以办　${ai}`);
-      return [el('div', {}, title(r)), el('div', {}, stack), el('div', { class: 'sub' }, `你 ${you} · Claude ${ai}`)];
+      const td = N.projects[r.name].todos, you = td.filter(mine).length, ai = td.length - you;
+      const stack = el('div', { class: 'stack growX', style: `--d:${i};width:${td.length / max * 100}%` }, el('i', { style: `flex:${you};background:var(--s2)` }), el('i', { style: `flex:${ai};background:var(--s1)` }));
+      hover(stack, `${title(r)}\n${t('split.yours')}　${fmt(you)}\n${t('split.claude')}　${fmt(ai)}`);
+      return [el('div', {}, title(r)), el('div', {}, stack), el('div', { class: 'sub' }, t('split.count', { you: fmt(you), ai: fmt(ai) }))];
     }))];
 });
 
@@ -227,49 +240,49 @@ const todoList = (list, color) => el('ul', { style: 'list-style:none;padding:0' 
 tracked.forEach(r => mod('p:' + r.name, 'projects', title(r), 6, () => {
   const p = N.projects[r.name], done = p.milestones.filter(m => m.done).length, next = p.milestones.find(m => !m.done);
   const you = p.todos.filter(mine), ai = p.todos.filter(t => !mine(t));
-  const steps = el('div', { class: 'steps' }, p.milestones.map(m => { const i = el('i', { class: m.done ? 'done' : '' }); hover(i, (m.done ? '已完成：' : '未完成：') + m.name); return i; }));
+  const steps = el('div', { class: 'steps' }, p.milestones.map(m => { const i = el('i', { class: m.done ? 'done' : '' }); hover(i, t(m.done ? 'milestone.done' : 'milestone.open', { name: m.name })); return i; }));
   return [
     el('div', { class: 'phead' }, p.milestones.length ? ring(done, p.milestones.length) : null,
       el('div', {}, el('div', { class: 'sub' }, p.tagline), el('span', { class: 'tag' + (p.status === 'paused' ? ' paused' : '') }, p.stage))),
-    p.milestones.length ? [steps, el('div', { class: 'sub' }, next ? `下一步：${next.name}` : '里程碑全部完成')] : null,
+    p.milestones.length ? [steps, el('div', { class: 'sub' }, next ? t('milestone.next', { name: next.name }) : t('milestone.allDone'))] : null,
     el('div', { class: 'stats', style: 'margin-top:14px' },
-      el('span', {}, '上次提交 ', el('b', {}, ago(r.last))),
-      el('span', {}, '近 30 天 ', el('b', {}, String(sum(r.daily))), ' 个提交'),
-      el('span', {}, '没推送 ', el('b', {}, r.ahead == null ? '无远端' : String(r.ahead))),
-      el('span', {}, '没提交 ', el('b', {}, String(r.dirty)), ' 个文件')),
-    p.blockers.length ? el('div', { class: 'blockers' }, el('h4', {}, '卡点'), el('ul', {}, p.blockers.map(b => el('li', {}, b)))) : null,
-    you.length ? [el('h4', {}, `等你办（${you.length}）`), todoList(you, 'var(--s2)')] : null,
-    ai.length ? [el('h4', {}, `Claude 可以办（${ai.length}）`), todoList(ai, 'var(--s1)')] : null];
+      el('span', {}, t('stat.last') + ' ', el('b', {}, ago(r.last))),
+      el('span', {}, t('stat.commits') + ' ', el('b', {}, fmt(sum(r.daily)))),
+      el('span', {}, t('stat.unpushed') + ' ', el('b', {}, r.ahead == null ? t('noRemote') : fmt(r.ahead))),
+      el('span', {}, t('stat.dirty') + ' ', el('b', {}, fmt(r.dirty)))),
+    p.blockers.length ? el('div', { class: 'blockers' }, el('h4', {}, t('blockers')), el('ul', {}, p.blockers.map(b => el('li', {}, b)))) : null,
+    you.length ? [el('h4', {}, t('todos.yours', { n: fmt(you.length) })), todoList(you, 'var(--s2)')] : null,
+    ai.length ? [el('h4', {}, t('todos.claude', { n: fmt(ai.length) })), todoList(ai, 'var(--s1)')] : null];
 }));
 
-mod('dirty', 'repos', '搁置的仓库里没提交的文件', 5, () => {
+mod('dirty', 'repos', t('dirty.title'), 5, () => {
   const list = D.repos.filter(r => r.dirty && !N.projects[r.name]).sort((a, b) => b.dirty - a.dirty), max = list[0]?.dirty || 1;
   return el('div', { class: 'rows' }, list.map((r, i) => {
     const bar = el('div', {}, el('div', { class: 'bar growX', style: `--d:${i};width:${r.dirty / max * 100}%` }));
-    hover(bar, `${r.path}\n${r.dirty} 个文件没提交，分支 ${r.branch || '无'}`);
-    return [el('div', {}, r.name), bar, el('div', { class: 'sub' }, `${r.dirty} 个 · ${ago(r.last)}`)];
+    hover(bar, t('dirty.tip', { path: r.path, n: fmt(r.dirty), branch: r.branch || '—' }));
+    return [el('div', {}, r.name), bar, el('div', { class: 'sub' }, t('dirty.count', { n: fmt(r.dirty), ago: ago(r.last) }))];
   }));
 });
 
-mod('table', 'repos', '我的仓库', 7, () => el('table', {},
-  el('tr', {}, ['仓库', '分支', '上次提交', '近 30 天', '没推送', '没提交'].map((t, i) => el('th', { class: i > 2 ? 'n' : '' }, t))),
+mod('table', 'repos', t('table.title'), 7, () => el('table', {},
+  el('tr', {}, ['col.repo', 'col.branch', 'stat.last', 'col.commits', 'stat.unpushed', 'col.dirty'].map((k, i) => el('th', { class: i > 2 ? 'n' : '' }, t(k)))),
   D.repos.map(r => el('tr', {},
     el('td', {}, title(r), el('div', { class: 'sub' }, r.path)), el('td', {}, r.branch || '—'), el('td', {}, ago(r.last)),
-    el('td', { class: 'n' }, String(sum(r.daily))), el('td', { class: 'n' }, r.ahead == null ? '无远端' : String(r.ahead)), el('td', { class: 'n' }, String(r.dirty))))));
+    el('td', { class: 'n' }, fmt(sum(r.daily))), el('td', { class: 'n' }, r.ahead == null ? t('noRemote') : fmt(r.ahead)), el('td', { class: 'n' }, fmt(r.dirty))))));
 
 // origin 属于别人的仓库（下载来参考的），不计入上面任何统计
-mod('others', 'repos', '别人的仓库', 12, () => (D.others || []).length ? el('table', {},
-  el('tr', {}, ['仓库', '来自', '上次提交', '近 30 天', '没提交'].map((t, i) => el('th', { class: i > 2 ? 'n' : '' }, t))),
+mod('others', 'repos', t('others.title'), 12, () => (D.others || []).length ? el('table', {},
+  el('tr', {}, ['col.repo', 'col.owner', 'stat.last', 'col.commits', 'col.dirty'].map((k, i) => el('th', { class: i > 2 ? 'n' : '' }, t(k)))),
   D.others.map(r => el('tr', {},
     el('td', {}, r.name, el('div', { class: 'sub' }, r.path)), el('td', {}, r.owner), el('td', {}, ago(r.last)),
-    el('td', { class: 'n' }, String(sum(r.daily))), el('td', { class: 'n' }, String(r.dirty)))))
-  : el('div', { class: 'sub' }, '没有。在 notes.json 的 owners 里填上你的 GitHub 账号，origin 属于其他账号的仓库就会列在这里。'));
+    el('td', { class: 'n' }, fmt(sum(r.daily))), el('td', { class: 'n' }, fmt(r.dirty)))))
+  : el('div', { class: 'sub' }, t('others.empty')));
 
 // ---------- 布局：保存、排序、改尺寸 ----------
 const VIEWS = [
-  ['overview', '总览', 'M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z'],
-  ['projects', '项目', 'M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z'],
-  ['repos', '仓库', 'M6 4v10a4 4 0 0 0 4 4h4M6 4a2 2 0 1 0 0 .01M18 18a2 2 0 1 0 0 .01M18 8a2 2 0 1 0 0 .01M18 10c0 3-3 4-6 4'],
+  ['overview', t('view.overview'), 'M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z'],
+  ['projects', t('view.projects'), 'M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z'],
+  ['repos', t('view.repos'), 'M6 4v10a4 4 0 0 0 4 4h4M6 4a2 2 0 1 0 0 .01M18 18a2 2 0 1 0 0 .01M18 8a2 2 0 1 0 0 .01M18 10c0 3-3 4-6 4'],
 ];
 // 发布成 artifact 时页面在沙盒里，没有 localStorage，用它提供的 db；本地直接打开时用 localStorage
 const say = msg => document.getElementById('saved').textContent = msg;
@@ -285,8 +298,8 @@ const store = (() => {
       try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; }
     },
     async save(v) {
-      try { ref ? await ref.set(v) : localStorage.setItem(KEY, JSON.stringify(v)); say(' · 布局已保存'); }
-      catch (e) { say(' · 这个窗口里布局存不上（' + (e.code || e.name) + '），刷新后会恢复原样'); }
+      try { ref ? await ref.set(v) : localStorage.setItem(KEY, JSON.stringify(v)); say(t('layout.saved')); }
+      catch (e) { say(t('layout.saveFailed', { code: e.code || e.name })); }
     },
   };
 })();
@@ -362,7 +375,7 @@ function mount() {
   grid.replaceChildren(...layout[view].map((it, i) => {
     const m = MODS[it.id];
     const head = el('header', { class: 'mhead' }, el('span', { class: 'grip', 'aria-hidden': 'true' }, '⋮⋮'), el('span', {}, m.title));
-    const rz = el('i', { class: 'rz', title: '拖动改尺寸，双击恢复自动高度' });
+    const rz = el('i', { class: 'rz', title: t('layout.resizeHint') });
     const sec = el('section', { class: 'mod card', 'data-id': it.id, style: `--i:${i}` }, head, el('div', { class: 'mbody' }, m.render()), rz);
     applySize(sec, it); bindDrag(sec, head); bindResize(sec, rz);
     return sec;
@@ -381,7 +394,7 @@ function go(v) {
 }
 const icon = d => el('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, el('path', { d }));
 for (const [v, label, d] of VIEWS) { const b = el('button', { 'data-view': v }, icon(d), label); b.onclick = () => go(v); dock.append(b); }
-const reset = el('button', { title: '把所有页面的模块恢复成默认位置和尺寸' }, icon('M4 12a8 8 0 1 0 2.6-5.9M4 4v4h4'), '重置布局');
+const reset = el('button', { title: t('layout.resetHint') }, icon('M4 12a8 8 0 1 0 2.6-5.9M4 4v4h4'), t('layout.reset'));
 reset.onclick = () => { normalize(null); store.save(layout); mount(); };
 dock.append(el('div', { class: 'sep' }), reset);
 
