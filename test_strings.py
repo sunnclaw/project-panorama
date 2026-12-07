@@ -25,6 +25,14 @@ class StringTableTest(unittest.TestCase):
         self.assertTrue(used)
         self.assertEqual(used - set(self.table["en"]), set())
 
+    def test_keys_built_from_data_are_in_the_table(self):
+        """页面用 status.<状态> 和 error.<错误代码> 拼键名，上面的扫描看不到。"""
+        serve_py = (HERE / "serve.py").read_text(encoding="utf-8")
+        codes = set(re.findall(r'ActionError\("(\w+)"', serve_py)) | {"tooLarge", "dataError"}
+        keys = {f"status.{s}" for s in collect.STATUSES} | {f"error.{c}" for c in codes} | {"language.name"}
+        self.assertEqual(keys - set(self.table["en"]), set())
+        self.assertEqual(collect.LANGUAGES, tuple(self.table))
+
 
 class ChangelogTest(unittest.TestCase):
     def setUp(self):

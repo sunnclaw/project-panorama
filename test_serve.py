@@ -1,4 +1,5 @@
 """本地服务的接口测试：在临时数据文件夹里启动服务、发请求、读回状态和磁盘上的文件。运行：python -m unittest test_serve"""
+import http.client
 import json
 import pathlib
 import shutil
@@ -186,6 +187,52 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.request("/api/action", ok, {"Host": "evil.example:80"})[0], 403)
         self.assertEqual(self.request("/api/state", headers={"Host": "evil.example:80"})[0], 403)
         self.assertEqual(self.files(), before)
+
+    def raw_post(self, headers, body=b""):
+        """手写请求头发 POST（urllib 总会自己补 Content-Length），返回 (状态码, 响应体)。"""
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=5)
+        self.addCleanup(conn.close)
+        conn.putrequest("POST", "/api/action", skip_accept_encoding=True)
+        for k, v in {"Content-Type": "application/json", **headers}.items():
+            conn.putheader(k, v)
+        conn.endheaders(body)
+        r = conn.getresponse()
+        return r.status, json.loads(r.read())
+
+    def test_missing_negative_or_too_large_content_length_is_refused(self):
+        before = self.files()
+        ok = json.dumps({"type": "statusChange", "project": "moss", "status": "paused"}).encode("utf-8")
+        self.assertEqual(self.raw_post({}, ok), (400, {"error": "badRequest"}))
+        self.assertEqual(self.raw_post({"Content-Length": "-1"}, ok), (400, {"error": "badRequest"}))
+        self.assertEqual(self.raw_post({"Content-Length": "abc"}, ok), (400, {"error": "badRequest"}))
+        self.assertEqual(self.raw_post({"Content-Length": str(serve.MAX_BODY + 1)}, ok), (413, {"error": "tooLarge"}))
+        self.assertEqual(self.files(), before)
+        self.assertEqual(self.raw_post({"Content-Length": str(len(ok))}, ok)[0], 200)
+
+    def test_query_string_is_ignored(self):
+        self.assertEqual(self.request("/?x=1")[0], 200)
+        self.assertEqual(self.request("/api/state?x=1")[1]["projects"]["moss"]["title"], "Moss")
+        status, _ = self.request("/api/action?x=1", {"type": "statusChange", "project": "moss", "status": "paused"})
+        self.assertEqual(status, 200)
+
+    def test_page_and_api_are_not_cached(self):
+        for path, body in [("/", None), ("/api/state", None), ("/api/action", {"type": "decision", "project": "moss", "text": "x"})]:
+            with self.subTest(path=path):
+                req = urllib.request.Request(self.base + path, data=None if body is None else json.dumps(body).encode("utf-8"),
+                                             headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req) as r:
+                    self.assertEqual(r.headers["Cache-Control"], "no-store")
+
+    def test_imported_notice_is_only_in_the_first_state(self):
+        server = serve.make_server(self.data, 0, imported=True)  # 启动时刚导入了旧的 notes.json
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.base = f"http://127.0.0.1:{server.server_address[1]}"
+        self.assertIn('"imported": true', self.request("/")[1])
+        self.assertFalse(self.request("/api/state")[1]["imported"])
+        self.assertFalse(self.request("/api/action", {"type": "decision", "project": "moss", "text": "x"})[1]["state"]["imported"])
+        self.assertIn('"imported": false', (self.data / "index.html").read_text(encoding="utf-8"))
 
     def test_page_from_server_is_editable_and_static_page_is_not(self):
         status, page = self.request("/")

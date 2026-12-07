@@ -88,6 +88,45 @@ class DataFolderTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "paths"):
                     collect.load_data(self.data)
 
+    def test_milestones_and_todos_of_the_wrong_shape_are_rejected(self):
+        collect.init_data(self.data, self.legacy)
+        for key, bad in [
+            ("milestones", "定价"), ("milestones", ["定价"]), ("milestones", [{"name": 1, "done": False}]),
+            ("milestones", [{"name": "定价", "done": "no"}]), ("milestones", [{"name": "定价"}]),
+            ("todos", {"text": "x"}), ("todos", [{"text": None, "who": "you", "done": False}]),
+            ("todos", [{"text": "x", "who": "你", "done": False}]), ("todos", [{"text": "x", "who": "claude", "done": 0}]),
+        ]:
+            with self.subTest(key=key, value=bad):
+                (self.data / "projects.json").write_text(json.dumps({"a": {key: bad}}), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, f"项目 a 的 {key}"):
+                    collect.load_data(self.data)
+        good = {"milestones": [{"name": "定价", "done": True}], "todos": [{"text": "x", "who": "claude", "done": False}]}
+        (self.data / "projects.json").write_text(json.dumps({"a": good}), encoding="utf-8")
+        self.assertEqual({k: collect.load_data(self.data)[1]["a"][k] for k in good}, good)
+
+    def test_roots_and_owners_must_be_lists_of_strings(self):
+        collect.init_data(self.data, self.legacy)
+        for key in ("roots", "owners"):
+            for bad in ("D:/Dev", None, [1]):
+                with self.subTest(key=key, value=bad):
+                    (self.data / "settings.json").write_text(json.dumps({key: bad}), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, key):
+                        collect.load_data(self.data)
+
+    def test_update_link_that_is_not_https_is_dropped_on_read(self):
+        collect.init_data(self.data, self.legacy)
+        for bad in ("javascript:alert(1)", "http://example.com/v.zip", 3):
+            with self.subTest(zip=bad):
+                check = {"at": "2026-12-07T09:30:00", "ok": True, "latest": "9.0.0", "notes": "", "zip": bad}
+                (self.data / "settings.json").write_text(json.dumps({"lastUpdateCheck": check}), encoding="utf-8")
+                self.assertEqual(collect.load_data(self.data)[0]["lastUpdateCheck"], {**check, "zip": None})
+
+    def test_https_or_none(self):
+        for value, expected in [("https://example.com/v.zip", "https://example.com/v.zip"), ("javascript:alert(1)", None),
+                                ("http://example.com/v.zip", None), (None, None), (3, None), (["https://x"], None)]:
+            with self.subTest(value=value):
+                self.assertEqual(collect.https_or_none(value), expected)
+
     def test_limit_and_stalled_days_must_be_non_negative_integers(self):
         collect.init_data(self.data, self.legacy)
         for key in ("activeLimit", "stalledDays"):
@@ -145,6 +184,17 @@ class DataFolderTest(unittest.TestCase):
         self.assertNotIn("stage", tide)
         self.assertNotIn("focus", json.loads((self.data / "projects.json").read_text(encoding="utf-8")))
         self.assertTrue(self.legacy.exists())
+
+    def test_legacy_milestones_and_todos_with_loose_shapes_still_load(self):
+        self.legacy.parent.mkdir(parents=True)
+        self.legacy.write_text(json.dumps({"roots": [], "projects": {"a": {
+            "milestones": [{"name": "x"}, {"name": "y", "done": 1}],  # v0.1 只看 m.done 真假，缺了也能用
+            "todos": [{"text": 3, "who": "你"}, {"who": "claude", "done": 0}],
+        }}}), encoding="utf-8")
+        self.assertTrue(collect.init_data(self.data, self.legacy))
+        a = collect.load_data(self.data)[1]["a"]
+        self.assertEqual(a["milestones"], [{"name": "x", "done": False}, {"name": "y", "done": True}])
+        self.assertEqual(a["todos"], [{"text": "3", "who": "you", "done": False}, {"text": "", "who": "claude", "done": False}])
 
     def test_second_run_does_not_import_again(self):
         self.write_legacy()
