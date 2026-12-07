@@ -81,6 +81,18 @@ def write_json(path, obj):
     write_atomic(path, json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
 
 
+def append_event(data_dir, event):
+    """在 events.jsonl 末尾追加一行。手写追加的最后一行没换行时先补一个，免得两条粘成一行。"""
+    path = data_dir / EVENTS
+    with open(path, "a+b") as f:
+        f.seek(0, os.SEEK_END)
+        if f.tell():
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                f.write(b"\n")
+        f.write((json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8"))
+
+
 def init_data(data_dir, legacy_notes):
     """数据文件夹不存在就用默认设置建好。还没有 projects.json 时，如果有旧的 notes.json 就导入一次。返回是否导入了。"""
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -271,32 +283,13 @@ def fake_repos(notes):
     return repos
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--demo", action="store_true")
-    ap.add_argument("--data", default=DATA_DIR, help=f"数据文件夹，默认 {DATA_DIR}")
-    args = ap.parse_args()
+def build(settings, projects, events, repos, updated, imported=False):
+    """把设置、项目、事件和扫描结果合成页面数据（也是本地服务返回的完整状态）。"""
     today = datetime.date.today()
-    imported = False
-    if args.demo:
-        notes = json.loads((HERE / "notes.example.json").read_text(encoding="utf-8"))
-        repos = fake_repos(notes)
-        changes, projects = import_notes(notes, repos)
-        settings, events, updated, out = {**DEFAULT_SETTINGS, **changes}, [], today.isoformat(), HERE / "demo.html"
-    else:
-        data_dir = pathlib.Path(args.data).expanduser()
-        legacy = HERE / "notes.json"
-        imported = init_data(data_dir, legacy)
-        if imported:
-            print(f"已把旧的 {legacy} 导入到 {data_dir}，原文件保留，之后不再读取它。")
-        settings, projects, events = load_data(data_dir)
-        repos = collect([pathlib.Path(r).expanduser() for r in settings["roots"]])
-        updated = datetime.date.fromtimestamp((data_dir / PROJECTS).stat().st_mtime).isoformat()
-        out = data_dir / "index.html"
-    repos.sort(key=lambda r: r["last"] or "", reverse=True)
+    repos = sorted(repos, key=lambda r: r["last"] or "", reverse=True)
     groups = link(projects, repos, settings["owners"])
-    repos, others = groups["repos"], groups["others"]
-    data = {
+    assert all(len(r["daily"]) == DAYS for r in groups["repos"] + groups["others"])
+    return {
         "generated": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
         "updated": updated,
         "imported": imported,
@@ -306,14 +299,47 @@ def main():
         "projects": projects,
         "events": events,
     }
-    assert all(len(r["daily"]) == DAYS for r in repos + others)
-    # 数据直接写进网页，单个文件就能打开（file:// 读不了旁边的 js 文件）
+
+
+def load_state(data_dir, imported=False):
+    """每次都重新读数据文件夹、重新扫描仓库。"""
+    settings, projects, events = load_data(data_dir)
+    repos = collect([pathlib.Path(r).expanduser() for r in settings["roots"]])
+    updated = datetime.date.fromtimestamp((data_dir / PROJECTS).stat().st_mtime).isoformat()
+    return build(settings, projects, events, repos, updated, imported)
+
+
+def render(data):
+    """把页面数据和文案表填进模板，返回整页 HTML。数据直接写进网页，单个文件就能打开（file:// 读不了旁边的 js 文件）。"""
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     strings = (HERE / "strings.json").read_text(encoding="utf-8").replace("</", "<\\/")  # 界面文案表
     template = (HERE / "template.html").read_text(encoding="utf-8")
     assert "/*DATA*/null" in template and "/*STRINGS*/null" in template
-    write_atomic(out, template.replace("/*STRINGS*/null", strings).replace("/*DATA*/null", payload))
-    print(f"{out}：{len(repos)} 个仓库，{sum(sum(r['daily']) for r in repos)} 个近 {DAYS} 天提交；其中 {len(groups['unassigned'])} 个不属于任何项目；另有 {len(others)} 个别人的仓库不计入统计")
+    return template.replace("/*STRINGS*/null", strings).replace("/*DATA*/null", payload)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--demo", action="store_true")
+    ap.add_argument("--data", default=DATA_DIR, help=f"数据文件夹，默认 {DATA_DIR}")
+    args = ap.parse_args()
+    if args.demo:
+        notes = json.loads((HERE / "notes.example.json").read_text(encoding="utf-8"))
+        repos = fake_repos(notes)
+        changes, projects = import_notes(notes, repos)
+        data = build({**DEFAULT_SETTINGS, **changes}, projects, [], repos, datetime.date.today().isoformat())
+        out = HERE / "demo.html"
+    else:
+        data_dir = pathlib.Path(args.data).expanduser()
+        legacy = HERE / "notes.json"
+        imported = init_data(data_dir, legacy)
+        if imported:
+            print(f"已把旧的 {legacy} 导入到 {data_dir}，原文件保留，之后不再读取它。")
+        data = load_state(data_dir, imported)
+        out = data_dir / "index.html"
+    write_atomic(out, render(data))
+    repos, others = data["repos"], data["others"]
+    print(f"{out}：{len(repos)} 个仓库，{sum(sum(r['daily']) for r in repos)} 个近 {DAYS} 天提交；其中 {len(data['unassigned'])} 个不属于任何项目；另有 {len(others)} 个别人的仓库不计入统计")
 
 
 if __name__ == "__main__":

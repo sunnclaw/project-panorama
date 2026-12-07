@@ -78,7 +78,17 @@
     "layout.saveFailed": " · The layout can't be saved in this window ({code}); it will reset when you reload",
     "layout.resizeHint": "Drag to resize, double-click to restore automatic height",
     "layout.reset": "Reset layout",
-    "layout.resetHint": "Restore the default position and size of the modules on every page"
+    "layout.resetHint": "Restore the default position and size of the modules on every page",
+    "mode.editable": " · Editable",
+    "mode.readonly": " · Read-only. To edit in the page, run python3 serve.py",
+    "edit.status": "Status",
+    "edit.reason": "Reason (optional)",
+    "edit.save": "Change status",
+    "error.unknownProject": "This project doesn't exist anymore. Reload the page.",
+    "error.badStatus": "That isn't a valid status.",
+    "error.badRequest": "The local server didn't accept this request.",
+    "error.dataError": "Not saved: the data files couldn't be read or written.",
+    "error.network": "Can't reach the local server. Is serve.py still running?"
   },
   "zh-CN": {
     "title": "项目全景",
@@ -159,7 +169,17 @@
     "layout.saveFailed": " · 这个窗口里布局存不上（{code}），刷新后会恢复原样",
     "layout.resizeHint": "拖动改尺寸，双击恢复自动高度",
     "layout.reset": "重置布局",
-    "layout.resetHint": "把所有页面的模块恢复成默认位置和尺寸"
+    "layout.resetHint": "把所有页面的模块恢复成默认位置和尺寸",
+    "mode.editable": " · 可编辑",
+    "mode.readonly": " · 只读。要在页面上编辑，请运行 python3 serve.py",
+    "edit.status": "状态",
+    "edit.reason": "原因（可不填）",
+    "edit.save": "改状态",
+    "error.unknownProject": "找不到这个项目，请刷新页面。",
+    "error.badStatus": "状态值不合法。",
+    "error.badRequest": "本地服务没有接受这个请求。",
+    "error.dataError": "没保存成功：数据文件读写出错。",
+    "error.network": "连不上本地服务，serve.py 还在运行吗？"
   },
   "zh-TW": {
     "title": "專案全景",
@@ -240,6 +260,16 @@
     "layout.saveFailed": " · 這個視窗無法儲存版面（{code}），重新整理後會恢復原樣",
     "layout.resizeHint": "拖曳調整大小，按兩下恢復自動高度",
     "layout.reset": "重設版面",
-    "layout.resetHint": "把所有頁面的模組恢復成預設位置和大小"
+    "layout.resetHint": "把所有頁面的模組恢復成預設位置和大小",
+    "mode.editable": " · 可編輯",
+    "mode.readonly": " · 唯讀。要在頁面上編輯，請執行 python3 serve.py",
+    "edit.status": "狀態",
+    "edit.reason": "原因（可不填）",
+    "edit.save": "變更狀態",
+    "error.unknownProject": "找不到這個專案，請重新整理頁面。",
+    "error.badStatus": "狀態值不合法。",
+    "error.badRequest": "本機服務沒有接受這個請求。",
+    "error.dataError": "沒有儲存成功：資料檔案讀寫出錯。",
+    "error.network": "連不上本機服務，serve.py 還在執行嗎？"
   }
 }
