@@ -88,7 +88,20 @@
     "error.badStatus": "That isn't a valid status.",
     "error.badRequest": "The local server didn't accept this request.",
     "error.dataError": "Not saved: the data files couldn't be read or written.",
-    "error.network": "Can't reach the local server. Is serve.py still running?"
+    "error.network": "Can't reach the local server. Is serve.py still running?",
+    "edit.nextStep": "Next step",
+    "edit.saveNextStep": "Save",
+    "edit.nextStepDone": "Mark the next step done",
+    "edit.whatsNext": "Next step done. What's next? You can also leave it empty for now.",
+    "edit.check": "Mark done: {name}",
+    "edit.decision": "Record a decision",
+    "edit.addDecision": "Record",
+    "confirm.dropped": "Drop “{title}”? It moves to the Dropped column, which is collapsed by default, and no longer counts as current work. You can change it back later; the timeline keeps the old status.",
+    "confirm.overLimit": "You already have {n} active projects and the limit is {limit}. Making “{title}” active puts you over the limit; consider pausing another project first. Continue?",
+    "confirm.unfinished": "“{title}” still has {milestones} unfinished milestones and {todos} open to-dos. Mark it done anyway?",
+    "error.noNextStep": "This project has no next step to mark done. Reload the page.",
+    "error.unknownItem": "That item is gone or already done. Reload the page.",
+    "error.emptyText": "Write something first."
   },
   "zh-CN": {
     "title": "项目全景",
@@ -179,7 +192,20 @@
     "error.badStatus": "状态值不合法。",
     "error.badRequest": "本地服务没有接受这个请求。",
     "error.dataError": "没保存成功：数据文件读写出错。",
-    "error.network": "连不上本地服务，serve.py 还在运行吗？"
+    "error.network": "连不上本地服务，serve.py 还在运行吗？",
+    "edit.nextStep": "下一步",
+    "edit.saveNextStep": "保存",
+    "edit.nextStepDone": "完成下一步",
+    "edit.whatsNext": "下一步完成了。接下来做什么？也可以先留空。",
+    "edit.check": "勾掉：{name}",
+    "edit.decision": "记一条决定",
+    "edit.addDecision": "记下",
+    "confirm.dropped": "确定放弃“{title}”？它会移到默认折叠的“放弃”列，不再算作手上的项目。以后可以改回来，时间线上会留下原来的状态。",
+    "confirm.overLimit": "已经有 {n} 个进行中的项目，上限是 {limit} 个。把“{title}”改成进行中就会超出上限，要不要先暂停别的项目？确定继续吗？",
+    "confirm.unfinished": "“{title}”还有 {milestones} 个没完成的里程碑和 {todos} 个没完成的待办。仍然标成完成吗？",
+    "error.noNextStep": "这个项目没有可以完成的下一步，请刷新页面。",
+    "error.unknownItem": "这一项已经不在或者已经完成了，请刷新页面。",
+    "error.emptyText": "先写点内容。"
   },
   "zh-TW": {
     "title": "專案全景",
@@ -270,6 +296,19 @@
     "error.badStatus": "狀態值不合法。",
     "error.badRequest": "本機服務沒有接受這個請求。",
     "error.dataError": "沒有儲存成功：資料檔案讀寫出錯。",
-    "error.network": "連不上本機服務，serve.py 還在執行嗎？"
+    "error.network": "連不上本機服務，serve.py 還在執行嗎？",
+    "edit.nextStep": "下一步",
+    "edit.saveNextStep": "儲存",
+    "edit.nextStepDone": "完成下一步",
+    "edit.whatsNext": "下一步完成了。接下來做什麼？也可以先留空。",
+    "edit.check": "勾選完成：{name}",
+    "edit.decision": "記一筆決定",
+    "edit.addDecision": "記下",
+    "confirm.dropped": "確定放棄「{title}」？它會移到預設收合的「放棄」欄，不再算作手上的專案。之後可以改回來，時間軸上會留下原本的狀態。",
+    "confirm.overLimit": "已經有 {n} 個進行中的專案，上限是 {limit} 個。把「{title}」改成進行中就會超出上限，要不要先暫停別的專案？確定繼續嗎？",
+    "confirm.unfinished": "「{title}」還有 {milestones} 個未完成的里程碑和 {todos} 個未完成的待辦。仍然標成完成嗎？",
+    "error.noNextStep": "這個專案沒有可以完成的下一步，請重新整理頁面。",
+    "error.unknownItem": "這一項已經不在或已經完成了，請重新整理頁面。",
+    "error.emptyText": "先寫點內容。"
   }
 }

@@ -2,6 +2,7 @@
 import json
 import pathlib
 import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -81,6 +82,64 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((event["from"], event["to"]), ("active", "done"))
         self.assertNotIn("reason", event)
 
+    def project(self):
+        return json.loads((self.data / "projects.json").read_text(encoding="utf-8"))["moss"]
+
+    def test_set_next_step_changes_text_without_event(self):
+        status, body = self.request("/api/action", {"type": "setNextStep", "project": "moss", "text": "  写登录页 "})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.project()["nextStep"], "写登录页")
+        self.assertEqual(body["state"]["projects"]["moss"]["nextStep"], "写登录页")
+        self.assertEqual(self.events(), [])
+
+    def strip_at(self, events):
+        return [{k: v for k, v in e.items() if k != "at"} for e in events]
+
+    def test_next_step_done_records_event_and_leaves_next_step_empty(self):
+        self.request("/api/action", {"type": "setNextStep", "project": "moss", "text": "写登录页"})
+        status, body = self.request("/api/action", {"type": "nextStepDone", "project": "moss"})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.project()["nextStep"], "")
+        self.assertEqual(self.strip_at(self.events()), [{"project": "moss", "by": "you", "type": "nextStepDone", "text": "写登录页"}])
+        self.assertEqual(self.strip_at(body["state"]["events"]), self.strip_at(self.events()))
+        # 页面接着问“接下来做什么”，用户写了新的下一步
+        self.request("/api/action", {"type": "setNextStep", "project": "moss", "text": "接支付"})
+        self.assertEqual(self.project()["nextStep"], "接支付")
+        self.assertEqual(len(self.events()), 1)
+
+    def test_checking_off_todo_and_milestone_records_events(self):
+        collect.write_json(self.data / "projects.json", {"moss": {"title": "Moss", "status": "active",
+            "milestones": [{"name": "MVP", "done": True}, {"name": "内测", "done": False}, {"name": "上线", "done": False}],
+            "todos": [{"text": "买域名", "who": "you", "done": True}, {"text": "买域名", "who": "you", "done": False}, {"text": "写文档", "who": "claude", "done": False}]}})
+        self.assertEqual(self.request("/api/action", {"type": "todoDone", "project": "moss", "text": "买域名"})[0], 200)
+        status, body = self.request("/api/action", {"type": "milestoneDone", "project": "moss", "text": "内测"})
+        self.assertEqual(status, 200)
+        p = self.project()
+        self.assertEqual([t["done"] for t in p["todos"]], [True, True, False])
+        self.assertEqual(p["todos"][2], {"text": "写文档", "who": "claude", "done": False})
+        self.assertEqual([m["done"] for m in p["milestones"]], [True, True, False])
+        self.assertEqual(self.strip_at(self.events()), [
+            {"project": "moss", "by": "you", "type": "todoDone", "text": "买域名"},
+            {"project": "moss", "by": "you", "type": "milestoneDone", "text": "内测"}])
+        self.assertEqual(body["state"]["projects"]["moss"]["milestones"], p["milestones"])
+
+    def test_decision_records_event_with_optional_reason(self):
+        before = self.project()
+        self.assertEqual(self.request("/api/action", {"type": "decision", "project": "moss", "text": "砍掉安卓版", "reason": "没人用"})[0], 200)
+        self.assertEqual(self.request("/api/action", {"type": "decision", "project": "moss", "text": "先做网页版"})[0], 200)
+        self.assertEqual(self.project(), before)
+        self.assertEqual(self.strip_at(self.events()), [
+            {"project": "moss", "by": "you", "type": "decision", "text": "砍掉安卓版", "reason": "没人用"},
+            {"project": "moss", "by": "you", "type": "decision", "text": "先做网页版"}])
+
+    def test_actions_reuse_the_last_scan_and_page_loads_rescan(self):
+        self.request("/api/state")
+        (self.tmp / "code" / "late").mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=self.tmp / "code" / "late", check=True, capture_output=True)
+        _, body = self.request("/api/action", {"type": "decision", "project": "moss", "text": "x"})
+        self.assertEqual(body["state"]["repos"], [])  # 写操作不重新扫描仓库，点一下不用等几秒
+        self.assertEqual([r["name"] for r in self.request("/api/state")[1]["repos"]], ["late"])
+
     def test_invalid_actions_return_error_and_change_nothing(self):
         before = self.files()
         for body, code in [
@@ -88,6 +147,12 @@ class ServerTest(unittest.TestCase):
             ({"type": "statusChange", "project": "moss", "status": "stalled"}, "badStatus"),
             ({"type": "statusChange", "project": "moss", "status": "paused", "reason": 3}, "badRequest"),
             ({"type": "rename", "project": "moss"}, "badRequest"),
+            ({"type": "setNextStep", "project": "moss", "text": ["x"]}, "badRequest"),
+            ({"type": "nextStepDone", "project": "moss"}, "noNextStep"),
+            ({"type": "todoDone", "project": "moss", "text": "没有这条"}, "unknownItem"),
+            ({"type": "milestoneDone", "project": "moss", "text": ""}, "unknownItem"),
+            ({"type": "decision", "project": "moss", "text": "  "}, "emptyText"),
+            ({"type": "decision", "project": "nope", "text": "x"}, "unknownProject"),
             (["statusChange"], "badRequest"),
         ]:
             with self.subTest(body=body):

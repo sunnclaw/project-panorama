@@ -301,10 +301,14 @@ def build(settings, projects, events, repos, updated, imported=False):
     }
 
 
-def load_state(data_dir, imported=False):
-    """每次都重新读数据文件夹、重新扫描仓库。"""
+def scan_roots(roots):
+    return collect([pathlib.Path(r).expanduser() for r in roots])
+
+
+def load_state(data_dir, imported=False, repos=None):
+    """每次都重新读数据文件夹；repos 是上次的扫描结果，不给就重新扫描仓库。"""
     settings, projects, events = load_data(data_dir)
-    repos = collect([pathlib.Path(r).expanduser() for r in settings["roots"]])
+    repos = scan_roots(settings["roots"]) if repos is None else repos
     updated = datetime.date.fromtimestamp((data_dir / PROJECTS).stat().st_mtime).isoformat()
     return build(settings, projects, events, repos, updated, imported)
 
