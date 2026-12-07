@@ -10,16 +10,18 @@
 接口（每次请求都重新读数据文件，所以 Claude 直接改文件也能马上看到）：
   GET  /            看板页面，可以编辑；重新扫描仓库
   GET  /api/state   完整状态：设置、项目、事件、扫描结果，和静态网页里的数据一样；重新扫描仓库
-  POST /api/action  执行一个操作，请求体是 JSON；成功返回 {"state": 完整状态}，失败返回 400 和 {"error": 错误代码}
+  POST /api/action  执行一个操作，请求体是 JSON；成功返回 {"state": 完整状态}，失败返回 400 和 {"error": 错误代码}；请求体超过 1 MB 返回 413
                     扫描结果用上次的：操作只改项目和事件，不用每点一下都等几秒扫描；改了扫描的文件夹或账号时才重新扫描
   POST /api/check-updates  检查更新，请求体 {"auto": 可选布尔}；返回和 /api/action 一样。联网失败也是 200，结果里 ok 为 false
 """
 import argparse
+import datetime
 import json
 import os
 import pathlib
 import sys
 import threading
+import urllib.parse
 import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -31,13 +33,14 @@ PORT = 8765
 UPDATE_URL = "https://api.github.com/repos/sunnclaw/project-panorama/releases/latest"
 UPDATE_URL_ENV = "PANORAMA_UPDATE_URL"
 UPDATE_TIMEOUT = 5  # 秒；断网时页面上的“检查中”不要等太久
+MAX_BODY = 1 << 20  # 请求体上限 1 MB；页面发的操作只有几百字节
 
 
 class ActionError(Exception):
     """操作不合法。args[0] 是错误代码，页面按 strings.json 里的 error.<代码> 显示；args[1] 可选，是附带的说明（比如不存在的文件夹）。"""
 
 
-def target(data_dir, action, *fields):
+def read_project_action(data_dir, action, *fields):
     """校验操作里的项目 id 和各个字符串字段，返回 (全部项目, 项目 id, 字段值...)；字段值去掉首尾空白，缺的当成空。"""
     _, projects, _ = collect.load_data(data_dir)
     pid = action.get("project")
@@ -50,18 +53,18 @@ def target(data_dir, action, *fields):
 
 
 def save(data_dir, projects, pid, **changes):
-    collect.write_json(data_dir / collect.PROJECTS, {**projects, pid: {**projects[pid], **changes}})
+    collect.save_projects(data_dir, {**projects, pid: {**projects[pid], **changes}})
 
 
-def record(data_dir, pid, type, reason="", **content):
+def record(data_dir, pid, event_type, reason="", **content):
     """追加一条记录人是“你”的事件；原因为空就不写这个键。"""
-    event = {"project": pid, "at": collect.datetime.datetime.now().isoformat(timespec="seconds"), "by": "you", "type": type, **content}
+    event = {"project": pid, "at": datetime.datetime.now().isoformat(timespec="seconds"), "by": "you", "type": event_type, **content}
     collect.append_event(data_dir, {**event, "reason": reason} if reason else event)
 
 
 def status_change(data_dir, action):
     """改状态：{"type": "statusChange", "project": id, "status": 五种之一, "reason": 可选}。状态没变时什么也不写。"""
-    projects, pid, reason = target(data_dir, action, "reason")
+    projects, pid, reason = read_project_action(data_dir, action, "reason")
     to = action.get("status")
     if to not in collect.STATUSES:
         raise ActionError("badStatus")
@@ -74,13 +77,13 @@ def status_change(data_dir, action):
 
 def set_next_step(data_dir, action):
     """写或改下一步：{"type": "setNextStep", "project": id, "text": 新的下一步，可以为空}。只改文字，不产生事件。"""
-    projects, pid, text = target(data_dir, action, "text")
+    projects, pid, text = read_project_action(data_dir, action, "text")
     save(data_dir, projects, pid, nextStep=text)
 
 
 def next_step_done(data_dir, action):
     """完成下一步：{"type": "nextStepDone", "project": id, "reason": 可选}。记一条事件，下一步清空，页面接着问新的下一步。"""
-    projects, pid, reason = target(data_dir, action, "reason")
+    projects, pid, reason = read_project_action(data_dir, action, "reason")
     done = projects[pid]["nextStep"].strip()
     if not done:
         raise ActionError("noNextStep")
@@ -92,7 +95,7 @@ def check_off(field, key, event_type):
     """勾掉一项：{"type": ..., "project": id, "text": 这一项的文字, "reason": 可选}。
     按文字认第一个没完成的那项，不按序号：Claude 同时增删了条目，序号会错位。"""
     def act(data_dir, action):
-        projects, pid, text, reason = target(data_dir, action, "text", "reason")
+        projects, pid, text, reason = read_project_action(data_dir, action, "text", "reason")
         items = projects[pid][field]
         i = next((i for i, it in enumerate(items) if not it.get("done") and str(it.get(key, "")).strip() == text), None)
         if not text or i is None:
@@ -104,7 +107,7 @@ def check_off(field, key, event_type):
 
 def decision(data_dir, action):
     """记一条决定：{"type": "decision", "project": id, "text": 决定, "reason": 可选}。只追加事件，项目不变。"""
-    _, pid, text, reason = target(data_dir, action, "text", "reason")
+    _, pid, text, reason = read_project_action(data_dir, action, "text", "reason")
     if not text:
         raise ActionError("emptyText")
     record(data_dir, pid, "decision", reason, text=text)
@@ -121,38 +124,31 @@ def str_list(v):
     return [x.strip() for x in v if x.strip()]
 
 
-LANGUAGES = ("", "en", "zh-CN", "zh-TW")  # "" = 跟随浏览器
+EDITABLE = set(collect.DEFAULT_SETTINGS) - {"lastUpdateCheck"}  # 上次检查更新的结果只由 check_updates 写
+CLEAN = {"boardName": str.strip, "roots": str_list, "owners": str_list}  # 保存前整理；boardName 的类型先查过
 
 
 def settings(data_dir, action):
-    """改设置：{"type": "settings", 要改的键: 新值, ...}，只能改页面上那七项，没给的键不变。
+    """改设置：{"type": "settings", 要改的键: 新值, ...}，只能改 EDITABLE 里的键，没给的键不变。
     返回改了扫描的文件夹或账号没有：改了就要重新扫描。"""
     old = collect.load_data(data_dir)[0]
-    changes = {k: v for k, v in action.items() if k != "type"}
-    if not set(changes) <= {"boardName", "language", "activeLimit", "stalledDays", "roots", "owners", "autoCheckUpdates"}:
+    given = {k: v for k, v in action.items() if k != "type"}
+    if not set(given) <= EDITABLE:
         raise ActionError("badRequest")
-    if not isinstance(changes.get("boardName", ""), str) or changes.get("language", "") not in LANGUAGES:
+    if not isinstance(given.get("boardName", ""), str) or given.get("language", "") not in ("", *collect.LANGUAGES):  # "" = 跟随浏览器
         raise ActionError("badRequest")
-    if not isinstance(changes.get("autoCheckUpdates", True), bool):
+    if not isinstance(given.get("autoCheckUpdates", True), bool):
         raise ActionError("badRequest")
-    if "boardName" in changes:
-        changes["boardName"] = changes["boardName"].strip()
-    if "activeLimit" in changes and not is_int(changes["activeLimit"], 1, float("inf")):
+    if "activeLimit" in given and not is_int(given["activeLimit"], 1, float("inf")):
         raise ActionError("badLimit")
-    if "stalledDays" in changes and not is_int(changes["stalledDays"], 1, 36500):  # 上限同 load_data
+    if "stalledDays" in given and not is_int(given["stalledDays"], 1, collect.MAX_STALLED_DAYS):
         raise ActionError("badDays")
-    for key in ("roots", "owners"):
-        if key in changes:
-            changes[key] = str_list(changes[key])
+    changes = {k: CLEAN.get(k, lambda v: v)(v) for k, v in given.items()}
     for root in changes.get("roots", []):
         if not pathlib.Path(root).expanduser().is_dir():
             raise ActionError("badFolder", root)
-    collect.write_json(data_dir / collect.SETTINGS, {**old, **changes})
+    collect.save_settings(data_dir, {**old, **changes})
     return any(k in changes and changes[k] != old[k] for k in ("roots", "owners"))
-
-
-def https_or_none(v):
-    return v if isinstance(v, str) and v.startswith("https://") else None  # 页面会把它做成链接，别的协议（javascript: 等）不收
 
 
 def fetch_latest(url):
@@ -163,7 +159,7 @@ def fetch_latest(url):
     tag, notes = release["tag_name"], release.get("body") or ""
     if not isinstance(tag, str) or not isinstance(notes, str):
         raise ValueError(f"Release 格式不对：{release!r:.200}")
-    return {"latest": ".".join(map(str, collect.version_tuple(tag))), "notes": notes, "zip": https_or_none(release.get("zipball_url"))}
+    return {"latest": ".".join(map(str, collect.version_tuple(tag))), "notes": notes, "zip": collect.https_or_none(release.get("zipball_url"))}
 
 
 def check_updates(data_dir, url, action):
@@ -172,10 +168,10 @@ def check_updates(data_dir, url, action):
     auto = action.get("auto", False)
     if not isinstance(auto, bool):
         raise ActionError("badRequest")
-    settings = collect.load_data(data_dir)[0]
-    now = collect.datetime.datetime.now()
-    last = settings["lastUpdateCheck"]
-    if auto and (not settings["autoCheckUpdates"] or isinstance(last, dict) and str(last.get("at", ""))[:10] == now.date().isoformat()):
+    current = collect.load_data(data_dir)[0]
+    now = datetime.datetime.now()
+    last = current["lastUpdateCheck"]
+    if auto and (not current["autoCheckUpdates"] or isinstance(last, dict) and str(last.get("at", ""))[:10] == now.date().isoformat()):
         return None
     try:
         result = {"ok": True, **fetch_latest(url)}
@@ -187,7 +183,7 @@ def check_updates(data_dir, url, action):
 
 def save_check(data_dir, result):
     if result:
-        collect.write_json(data_dir / collect.SETTINGS, {**collect.load_data(data_dir)[0], "lastUpdateCheck": result})
+        collect.save_settings(data_dir, {**collect.load_data(data_dir)[0], "lastUpdateCheck": result})
 
 
 ACTIONS = {
@@ -207,7 +203,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
-    def foreign(self):
+    def refuse_foreign_host(self):
         """Host 不是本机地址的请求（DNS 重绑定）一律拒绝，回 403。"""
         port = self.server.server_address[1]
         if self.headers.get("Host") in (f"{HOST}:{port}", f"localhost:{port}"):
@@ -215,39 +211,49 @@ class Handler(BaseHTTPRequestHandler):
         self.send(403, {"error": "forbidden"})
         return True
 
+    def route(self):
+        return urllib.parse.urlsplit(self.path).path  # 查询参数不影响路由：/?x=1 就是 /
+
     def do_GET(self):
-        if self.foreign():
+        if self.refuse_foreign_host():
             return
-        if self.path not in ("/api/state", "/"):
+        path = self.route()
+        if path not in ("/api/state", "/"):
             return self.send(404, {"error": "notFound"})
         try:
             state = self.server.state(rescan=True)
         except Exception as e:  # 数据文件坏了（比如手改出错）：和 do_POST 一样告诉页面，服务继续跑
             self.log_error("读取数据失败：%r", e)
-            if self.path == "/api/state":
+            if path == "/api/state":
                 return self.send(500, {"error": "dataError", "detail": str(e)})
             return self.send(500, f"数据文件读不了 / Data file unreadable:\n{e}\n", "text/plain; charset=utf-8")
-        if self.path == "/api/state":
+        if path == "/api/state":
             self.send(200, state)
         else:
             self.send(200, collect.render({**state, "served": True}), "text/html; charset=utf-8")  # served：页面据此打开编辑功能
 
     def do_POST(self):
-        if self.foreign():
+        if self.refuse_foreign_host():
             return
-        if self.path not in ("/api/action", "/api/check-updates"):
+        path = self.route()
+        if path not in ("/api/action", "/api/check-updates"):
             return self.send(404, {"error": "notFound"})
         # 只收 JSON：别的网站跨域发 JSON 要先过预检，本服务不答应预检，浏览器就不会发出去
         if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
             return self.send(415, {"error": "badRequest"})
+        length = self.headers.get("Content-Length", "")
+        if not length.isdecimal():  # 缺失或负数：rfile.read(-1) 会一直读到连接关闭
+            return self.send(400, {"error": "badRequest"})
+        if int(length) > MAX_BODY:
+            return self.send(413, {"error": "tooLarge"})
         try:
-            action = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+            action = json.loads(self.rfile.read(int(length)))
         except ValueError:  # 请求体不是 JSON（UnicodeDecodeError 也是 ValueError）
             return self.send(400, {"error": "badRequest"})
         try:
             if not isinstance(action, dict):
                 raise ActionError("badRequest")
-            if self.path == "/api/check-updates":
+            if path == "/api/check-updates":
                 result = check_updates(self.server.data_dir, self.server.update_url, action)  # 联网可能要几秒，不占着写入锁
                 run = lambda data_dir, _: save_check(data_dir, result)
             elif action.get("type") in ACTIONS:
@@ -257,7 +263,7 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 rescan = run(self.server.data_dir, action)  # 只有改设置时可能返回 True
                 state = self.server.state(rescan=bool(rescan))
-                collect.write_atomic(self.server.data_dir / "index.html", collect.render(state))  # 双击打开的静态网页也是最新的
+                collect.save_page(self.server.data_dir, state)  # 双击打开的静态网页也是最新的
         except ActionError as e:
             return self.send(400, {"error": e.args[0], **({"detail": e.args[1]} if len(e.args) > 1 else {})})
         except Exception as e:  # 数据文件坏了、磁盘写不进去：告诉页面，服务继续跑
@@ -274,7 +280,9 @@ class Server(ThreadingHTTPServer):
         """完整状态。rescan=False 时用上次的扫描结果（还没扫过就扫一次）；改扫描的文件夹或账号的操作要传 True。"""
         if rescan or self.repos is None:
             self.repos = collect.scan_roots(collect.load_data(self.data_dir)[0]["roots"])
-        return collect.load_state(self.data_dir, self.imported, self.repos)
+        state = collect.load_state(self.data_dir, self.imported, self.repos)
+        self.imported = False  # “已导入”只在启动后的第一份状态（第一次打开的页面）里提示
+        return state
 
 
 def make_server(data_dir, port=PORT, imported=False, update_url=None):

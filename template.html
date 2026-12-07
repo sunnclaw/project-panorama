@@ -55,9 +55,9 @@ h4 { font-size: 13px; margin: 18px 0 6px; color: var(--text-2); font-weight: 600
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px 20px; }
 .kpi b { display: block; font-size: 32px; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .kpi > span { color: var(--text-2); font-size: 13px; }
-ol.focus { margin: 0; padding: 0; list-style: none; counter-reset: n; }
-ol.focus li { counter-increment: n; padding: 7px 0 7px 36px; position: relative; }
-ol.focus li::before { content: counter(n); position: absolute; left: 0; top: 7px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 13px; text-align: center; line-height: 24px; }
+ol.do-now { margin: 0; padding: 0; list-style: none; counter-reset: n; }
+ol.do-now li { counter-increment: n; padding: 7px 0 7px 36px; position: relative; }
+ol.do-now li::before { content: counter(n); position: absolute; left: 0; top: 7px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 13px; text-align: center; line-height: 24px; }
 .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--text-2); margin-bottom: 8px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
 svg { display: block; width: 100%; height: auto; overflow: visible; }
@@ -206,16 +206,16 @@ const sum = a => a.reduce((x, y) => x + y, 0);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const daysAgo = d => d ? Math.round((new Date(D.generated.slice(0, 10)) - new Date(d)) / 864e5) : null;
 const ago = d => { const n = daysAgo(d); return n == null ? t('ago.never') : n === 0 ? t('ago.today') : n === 1 ? t('ago.yesterday') : t('ago.days', { n: fmt(n) }); };
-const title = r => P[r.name]?.title || r.name;
+const title = p => P[p.id].title;
 const mine = t => t.who === 'you';
-const STATUS = { idea: t('status.idea'), active: t('status.active'), paused: t('status.paused'), done: t('status.done'), dropped: t('status.dropped') };
+const STATUS = Object.fromEntries(window.DATA.statuses.map(s => [s, t(`status.${s}`)])); // 状态列表以 collect.py 的 STATUSES 为准
 function load(data) {
   D = data;
   // 完成了的待办不再显示，也不计数
   P = Object.fromEntries(Object.entries(D.projects).map(([id, p]) => [id, { ...p, todos: p.todos.filter(td => !td.done) }]));
-  // 每个项目带上 collect.py 按关联路径汇总的数字；name 是项目 id
-  tracked = Object.keys(P).map(id => ({ name: id, ...D.projectStats[id] })).sort((a, b) => (P[a.name].status !== 'active') - (P[b.name].status !== 'active'));
-  todos = tracked.flatMap(r => P[r.name].todos);
+  // 每个项目带上 collect.py 按关联路径汇总的数字
+  tracked = Object.keys(P).map(id => ({ id, ...D.projectStats[id] })).sort((a, b) => (P[a.id].status !== 'active') - (P[b.id].status !== 'active'));
+  todos = tracked.flatMap(p => P[p.id].todos);
   // 每个项目的事件按时间排好：at 都是同一格式的 ISO 本地时间，按字符串比就是按时间比；同一时刻保持文件里的顺序
   EVENTS = {};
   for (const e of [...D.events].sort((a, b) => String(a.at ?? '') < String(b.at ?? '') ? -1 : String(a.at ?? '') > String(b.at ?? '') ? 1 : 0)) (EVENTS[e.project] ||= []).push(e);
@@ -228,16 +228,15 @@ load(window.DATA);
 if (D.imported) document.getElementById('saved').textContent = t('imported');
 // serve.py 提供的页面带 served；双击打开的静态网页没有，只读、不显示编辑入口
 document.getElementById('mode').textContent = t(D.served ? 'mode.editable' : 'mode.readonly');
-const ERRORS = { unknownProject: t('error.unknownProject'), badStatus: t('error.badStatus'), badRequest: t('error.badRequest'), dataError: t('error.dataError'),
-  noNextStep: t('error.noNextStep'), unknownItem: t('error.unknownItem'), emptyText: t('error.emptyText'),
-  badLimit: t('error.badLimit'), badDays: t('error.badDays'), badFolder: t('error.badFolder') };
+// 服务返回的错误代码按 error.<代码> 查文案，查不到就用通用的“没保存成功”
+const errorText = code => t(Object.hasOwn(window.STRINGS[LANG], `error.${code}`) ? `error.${code}` : 'error.dataError', { max: fmt(D.maxStalledDays) });
 let asking = null; // 刚完成下一步、正在问“接下来做什么”的项目 id
 // 发一个操作给本地服务（检查更新发到 /api/check-updates）；成功就换上服务返回的新状态、重画当前页（详情还开着），返回 null；失败返回给用户看的错误文字
 async function act(action, path = '/api/action') {
   try {
     const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action) });
     const b = await r.json().catch(() => ({}));
-    if (!r.ok || !b.state) return (ERRORS[b.error] || ERRORS.dataError) + (b.detail ? ` (${b.detail})` : '');
+    if (!r.ok || !b.state) return errorText(b.error) + (b.detail ? ` (${b.detail})` : '');
     load({ ...b.state, served: true });
     if (detail != null && !Object.hasOwn(P, detail)) location.hash = 'projects'; else mount(); // 详情里的项目被 Claude 删掉了就回看板
     return null;
@@ -341,9 +340,9 @@ mod('review', 'overview', t('review.title'), 6, () => D.needsReview.length
   ? el('ul', { class: 'review' }, D.needsReview.map(r => el('li', {}, projectLink(r.project), ' ', r.reasons.map(flag))))
   : el('div', { class: 'sub' }, t('review.empty')));
 
-mod('focus', 'overview', t('focus.title'), 6, () => D.doNow.length
-  ? el('ol', { class: 'focus' }, D.doNow.map(f => el('li', {}, f.nextStep, el('div', { class: 'sub' }, P[f.project].title))))
-  : el('div', { class: 'sub' }, t('focus.empty')));
+mod('doNow', 'overview', t('doNow.title'), 6, () => D.doNow.length
+  ? el('ol', { class: 'do-now' }, D.doNow.map(f => el('li', {}, f.nextStep, el('div', { class: 'sub' }, P[f.project].title))))
+  : el('div', { class: 'sub' }, t('doNow.empty')));
 
 mod('activity', 'overview', t('activity.title'), 7, () => {
   // 按项目分组：前 3 个项目各一种颜色，其余项目合一组，未归属的仓库合一组
@@ -375,17 +374,17 @@ mod('activity', 'overview', t('activity.title'), 7, () => {
   return [el('div', { class: 'legend' }, series.map(s => el('span', {}, el('i', { style: `background:${s.color}` }), `${s.name} ${fmt(sum(s.daily))}`))), svg];
 });
 
-mod('progress', 'overview', t('progress.title'), 6, () => tracked.filter(r => P[r.name].milestones.length).map(r => {
-  const p = P[r.name], done = p.milestones.filter(m => m.done).length, next = D.derived[r.name].stage;
+mod('progress', 'overview', t('progress.title'), 6, () => tracked.filter(r => P[r.id].milestones.length).map(r => {
+  const p = P[r.id], done = p.milestones.filter(m => m.done).length, next = D.derived[r.id].stage;
   return el('div', { class: 'prog' }, ring(done, p.milestones.length), el('div', {}, el('b', {}, p.title), el('div', { class: 'sub' }, next ? t('milestone.next', { name: next }) : t('milestone.allDone'))));
 }));
 
 mod('split', 'overview', t('split.title'), 6, () => {
-  const rows = tracked.filter(r => P[r.name].todos.length), max = Math.max(...rows.map(r => P[r.name].todos.length));
+  const rows = tracked.filter(r => P[r.id].todos.length), max = Math.max(...rows.map(r => P[r.id].todos.length));
   return [
     el('div', { class: 'legend' }, el('span', {}, el('i', { style: 'background:var(--s2)' }), t('split.yours')), el('span', {}, el('i', { style: 'background:var(--s1)' }), t('split.claude'))),
     el('div', { class: 'rows' }, rows.map((r, i) => {
-      const td = P[r.name].todos, you = td.filter(mine).length, ai = td.length - you;
+      const td = P[r.id].todos, you = td.filter(mine).length, ai = td.length - you;
       const stack = el('div', { class: 'stack growX', style: `--d:${i};width:${td.length / max * 100}%` }, el('i', { style: `flex:${you};background:var(--s2)` }), el('i', { style: `flex:${ai};background:var(--s1)` }));
       hover(stack, `${title(r)}\n${t('split.yours')}　${fmt(you)}\n${t('split.claude')}　${fmt(ai)}`);
       return [el('div', {}, title(r)), el('div', {}, stack), el('div', { class: 'sub' }, t('split.count', { you: fmt(you), ai: fmt(ai) }))];
@@ -478,16 +477,16 @@ mod('others', 'repos', t('others.title'), 12, () => (D.others || []).length ? el
   : el('div', { class: 'sub' }, t('others.empty')));
 
 // ---------- 设置 ----------
-const LANGS = { en: 'English', 'zh-CN': '简体中文', 'zh-TW': '繁體中文' }; // 语言名用各自的写法，不翻译
+const LANGS = Object.entries(window.STRINGS).map(([l, s]) => [l, s['language.name']]); // 文案表里的语言；语言名用各自的写法，不翻译
 const lines = s => s.split('\n').map(x => x.trim()).filter(Boolean);
 const field = (label, control, hint) => el('label', { class: 'field' }, el('span', {}, label), control, hint ? el('span', { class: 'sub' }, hint) : null);
 // 不开服务时只显示当前的值；服务端校验并保存，改了扫描的文件夹或账号会重新扫描
 mod('settings', 'settings', t('settings.title'), 12, () => {
   const s = D.settings, firstRun = !s.roots.length;
   const name = el('input', { type: 'text', value: s.boardName, placeholder: t('title') });
-  const lang = el('select', {}, Object.entries({ '': t('settings.languageAuto'), ...LANGS }).map(([v, label]) => el('option', v === s.language ? { value: v, selected: '' } : { value: v }, label)));
+  const lang = el('select', {}, [['', t('settings.languageAuto')], ...LANGS].map(([v, label]) => el('option', v === s.language ? { value: v, selected: '' } : { value: v }, label)));
   const limit = el('input', { type: 'number', min: 1, step: 1, value: s.activeLimit });
-  const days = el('input', { type: 'number', min: 1, max: 36500, step: 1, value: s.stalledDays });
+  const days = el('input', { type: 'number', min: 1, max: D.maxStalledDays, step: 1, value: s.stalledDays });
   const roots = el('textarea', { rows: 3 }, s.roots.join('\n')), owners = el('textarea', { rows: 3 }, s.owners.join('\n'));
   const fields = [
     firstRun && D.served ? el('div', { class: 'ask' }, t('settings.firstRun')) : null,
@@ -507,7 +506,7 @@ mod('updates', 'settings', t('updates.title'), 12, () => {
   const c = D.settings.lastUpdateCheck, msg = el('span', { class: 'err', role: 'alert' });
   const news = D.updateAvailable && [ // 有新版本时 Release 说明排在最上面
     el('h4', {}, t('updates.available', { version: c.latest })), el('div', { style: 'white-space:pre-wrap' }, c.notes),
-    el('p', { class: 'sub' }, t('updates.how'), ' ', c.zip ? el('a', { href: c.zip, target: '_blank', rel: 'noopener' }, t('updates.zip')) : null)];
+    el('p', { class: 'sub' }, t('updates.how'), ' ', String(c.zip).startsWith('https://') ? el('a', { href: c.zip, target: '_blank', rel: 'noopener' }, t('updates.zip')) : null)];
   const status = !c ? t('updates.never') : !c.ok ? t('updates.failed') : D.updateAvailable ? null
     : t('updates.upToDate', { at: fmtDate(String(c.at), { dateStyle: 'medium', timeStyle: 'short' }) });
   let controls = el('div', { class: 'sub' }, t('updates.readonly'));
@@ -667,11 +666,12 @@ function route() {
 addEventListener('hashchange', route);
 if (!location.hash && !D.settings.roots.length) history.replaceState(null, '', '#settings'); // 第一次运行，还没有扫描的文件夹：先去设置页填
 normalize(null); route();
-// 由服务打开时，请它按需自动检查更新：关了自动检查或今天查过就不联网。查到新结果、而且正停在设置页才重画，免得打断别的页上正在填的表单
+// 由服务打开时，请它按需自动检查更新：关了自动检查或今天查过就不联网。查到新结果时只重画“更新”模块，不动别的模块里正在填、还没保存的表单
 if (D.served) fetch('/api/check-updates', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"auto":true}' })
   .then(r => r.json()).then(b => {
     if (!b.state || JSON.stringify(b.state.settings.lastUpdateCheck) === JSON.stringify(D.settings.lastUpdateCheck)) return;
-    load({ ...b.state, served: true }); if (view === 'settings' && !detail) mount();
+    load({ ...b.state, served: true });
+    grid.querySelector('[data-id="updates"] .mbody')?.replaceWith(el('div', { class: 'mbody' }, MODS.updates.render()));
   }).catch(() => {}); // 连不上本地服务时其他操作会报错，这里不用再提示
 store.load().then(s => s || !window.claude ? s : new Promise(r => setTimeout(r, 1500)).then(() => store.load())).then(saved => { // artifact 的存储刚打开时可能还没连上，再试一次
   const before = JSON.stringify(layout); if (saved) normalize(saved); if (JSON.stringify(layout) !== before) mount(); });

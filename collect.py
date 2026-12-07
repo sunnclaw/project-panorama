@@ -59,8 +59,11 @@ SKIP_DIRS = {"node_modules", "venv", "__pycache__"}
 #   text     其余类型的内容：决定、里程碑名、下一步或待办的文字
 #   reason   可选，原因
 DATA_DIR = "~/.project-panorama"
-SETTINGS, PROJECTS, EVENTS = "settings.json", "projects.json", "events.jsonl"
+SETTINGS, PROJECTS, EVENTS, PAGE = "settings.json", "projects.json", "events.jsonl", "index.html"
 STATUSES = ("idea", "active", "paused", "done", "dropped")
+WHO = ("you", "claude")
+MAX_STALLED_DAYS = 36500  # 再大 today - timedelta 会越过公元 1 年，derive() 崩；页面从数据里的 maxStalledDays 读
+LANGUAGES = tuple(json.loads((HERE / "strings.json").read_text(encoding="utf-8")))  # 文案表里有的语言就是支持的语言
 DEFAULT_SETTINGS = {
     "boardName": "", "language": "", "activeLimit": 3, "stalledDays": 14,
     "roots": [], "owners": [], "autoCheckUpdates": True, "lastUpdateCheck": None,
@@ -82,6 +85,19 @@ def write_atomic(path, text):
 
 def write_json(path, obj):
     write_atomic(path, json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
+
+
+def save_settings(data_dir, settings):
+    write_json(data_dir / SETTINGS, settings)
+
+
+def save_projects(data_dir, projects):
+    write_json(data_dir / PROJECTS, projects)
+
+
+def save_page(data_dir, data):
+    """双击打开的静态网页。"""
+    write_atomic(data_dir / PAGE, render(data))
 
 
 def append_event(data_dir, event):
@@ -135,26 +151,62 @@ def import_notes(notes, repos):
     return settings, projects
 
 
-def load_data(data_dir):
-    """读回 (设置, 项目, 事件)。缺的字段用默认值补；事件里解析不了的行跳过并提示。"""
-    settings = {**DEFAULT_SETTINGS, **json.loads((data_dir / SETTINGS).read_text(encoding="utf-8"))}
+def https_or_none(v):
+    return v if isinstance(v, str) and v.startswith("https://") else None  # 页面会把它做成链接，别的协议（javascript: 等）不收
+
+
+def is_str_list(v):
+    return isinstance(v, list) and all(isinstance(x, str) for x in v)
+
+
+def is_list_of(v, shape):
+    """v 是对象列表，每个对象的 shape 里的键都通过对应的检查（缺的键按 None 检查）。"""
+    return isinstance(v, list) and all(isinstance(x, dict) and all(ok(x.get(k)) for k, ok in shape.items()) for x in v)
+
+
+MILESTONE = {"name": lambda v: isinstance(v, str), "done": lambda v: isinstance(v, bool)}
+TODO = {"text": lambda v: isinstance(v, str), "who": lambda v: v in WHO, "done": lambda v: isinstance(v, bool)}
+
+
+def read_settings(raw):
+    """校验 settings.json 的内容，补上缺的键；上次检查更新的下载链接不是 https 就换成 None。"""
+    settings = {**DEFAULT_SETTINGS, **raw}
     for key in ("activeLimit", "stalledDays"):
         if type(settings[key]) is not int or settings[key] < 0:  # type() 而不是 isinstance：true/false 不算数字
             raise ValueError(f"{SETTINGS}：{key} 是 {settings[key]!r}，必须是不小于 0 的整数")
-    if settings["stalledDays"] > 36500:  # 太大时 today - timedelta 会越过公元 1 年，derive() 崩
-        raise ValueError(f"{SETTINGS}：stalledDays 是 {settings['stalledDays']!r}，不能超过 36500（100 年）")
-    projects = {}
-    for pid, p in json.loads((data_dir / PROJECTS).read_text(encoding="utf-8")).items():
-        projects[pid] = {"title": pid, **DEFAULT_PROJECT, **p}
-        if projects[pid]["status"] not in STATUSES:
-            raise ValueError(f"{PROJECTS}：项目 {pid} 的 status 是 {p['status']!r}，只能是 {' / '.join(STATUSES)}")
-        paths = projects[pid]["paths"]
-        if not isinstance(paths, list) or not all(isinstance(x, str) for x in paths):
-            raise ValueError(f"{PROJECTS}：项目 {pid} 的 paths 是 {paths!r}，必须是路径字符串的列表，如 [\"D:/Dev/x\"]")
-        if projects[pid]["nextStep"] is None:  # 手改或 Claude 写成 null：当作没有下一步
-            projects[pid]["nextStep"] = ""
-        if not isinstance(projects[pid]["nextStep"], str):
-            raise ValueError(f"{PROJECTS}：项目 {pid} 的 nextStep 是 {p['nextStep']!r}，必须是字符串，没有就写 \"\"")
+    if settings["stalledDays"] > MAX_STALLED_DAYS:
+        raise ValueError(f"{SETTINGS}：stalledDays 是 {settings['stalledDays']!r}，不能超过 {MAX_STALLED_DAYS}（100 年）")
+    for key in ("roots", "owners"):
+        if not is_str_list(settings[key]):
+            raise ValueError(f"{SETTINGS}：{key} 是 {settings[key]!r}，必须是字符串的列表，没有就写 []")
+    check = settings["lastUpdateCheck"]
+    if isinstance(check, dict) and "zip" in check:
+        return {**settings, "lastUpdateCheck": {**check, "zip": https_or_none(check["zip"])}}
+    return settings
+
+
+def read_project(pid, raw):
+    """校验 projects.json 里的一个项目，补上缺的字段。"""
+    p = {"title": pid, **DEFAULT_PROJECT, **raw}
+    if p["nextStep"] is None:  # 手改或 Claude 写成 null：当作没有下一步
+        p = {**p, "nextStep": ""}
+    rules = [
+        ("status", p["status"] in STATUSES, f"只能是 {' / '.join(STATUSES)}"),
+        ("paths", is_str_list(p["paths"]), "必须是路径字符串的列表，如 [\"D:/Dev/x\"]"),
+        ("nextStep", isinstance(p["nextStep"], str), "必须是字符串，没有就写 \"\""),
+        ("milestones", is_list_of(p["milestones"], MILESTONE), "必须是 [{\"name\": \"...\", \"done\": false}] 这样的列表"),
+        ("todos", is_list_of(p["todos"], TODO), "必须是 [{\"text\": \"...\", \"who\": \"you\" 或 \"claude\", \"done\": false}] 这样的列表"),
+    ]
+    for key, ok, rule in rules:
+        if not ok:
+            raise ValueError(f"{PROJECTS}：项目 {pid} 的 {key} 是 {p[key]!r}，{rule}")
+    return p
+
+
+def load_data(data_dir):
+    """读回 (设置, 项目, 事件)。缺的字段用默认值补，格式不对抛 ValueError；事件里解析不了的行跳过并提示。"""
+    settings = read_settings(json.loads((data_dir / SETTINGS).read_text(encoding="utf-8")))
+    projects = {pid: read_project(pid, p) for pid, p in json.loads((data_dir / PROJECTS).read_text(encoding="utf-8")).items()}
     events = []
     for n, line in enumerate((data_dir / EVENTS).read_bytes().splitlines(), 1):  # 逐行解码：手写追加的某行不是 UTF-8 也只跳过这一行
         if not line.strip():
@@ -283,9 +335,8 @@ def fake_repos(specs):
     repos = []
     for s in specs:
         last = s["lastAgo"]
-        daily = [rnd.choice([1, 2, 3, 5, 8]) if DAYS - 1 - i >= last and rnd.random() < s.get("busy", 0) else 0 for i in range(DAYS)]
-        if last < DAYS:  # 最后一次提交那天至少一个提交，和 last 对得上
-            daily[DAYS - 1 - last] = max(daily[DAYS - 1 - last], 1)
+        random_daily = [rnd.choice([1, 2, 3, 5, 8]) if DAYS - 1 - i >= last and rnd.random() < s.get("busy", 0) else 0 for i in range(DAYS)]
+        daily = [max(n, 1) if i == DAYS - 1 - last else n for i, n in enumerate(random_daily)]  # 最后一次提交那天至少一个提交，和 last 对得上
         repos.append({
             "name": s["name"], "path": f"~/code/{s['name']}", "branch": "main",
             "last": (today - datetime.timedelta(last)).isoformat(), "lastSubject": "",
@@ -364,6 +415,8 @@ def build(settings, projects, events, repos, updated, imported=False):
         "updated": updated,
         "imported": imported,
         "version": VERSION,
+        "statuses": list(STATUSES),  # 页面的状态列表和停滞天数上限从这里读，不另写一份
+        "maxStalledDays": MAX_STALLED_DAYS,
         "updateAvailable": update_available(settings["lastUpdateCheck"]),
         "days": [(today - datetime.timedelta(d)).isoformat() for d in range(DAYS - 1, -1, -1)],
         **groups,  # projectStats / repos / unassigned / others
@@ -404,6 +457,7 @@ def main():
     if args.demo:
         data = demo_state()
         out = HERE / "demo.html"
+        write_atomic(out, render(data))
     else:
         data_dir = pathlib.Path(args.data).expanduser()
         legacy = HERE / "notes.json"
@@ -411,8 +465,8 @@ def main():
         if imported:
             print(f"已把旧的 {legacy} 导入到 {data_dir}，原文件保留，之后不再读取它。")
         data = load_state(data_dir, imported)
-        out = data_dir / "index.html"
-    write_atomic(out, render(data))
+        out = data_dir / PAGE
+        save_page(data_dir, data)
     repos, others = data["repos"], data["others"]
     print(f"{out}：{len(repos)} 个仓库，{sum(sum(r['daily']) for r in repos)} 个近 {DAYS} 天提交；其中 {len(data['unassigned'])} 个不属于任何项目；另有 {len(others)} 个别人的仓库不计入统计")
 
