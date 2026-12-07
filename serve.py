@@ -5,18 +5,22 @@
   python3 serve.py                 用 ~/.project-panorama/，启动后打开浏览器
   python3 serve.py --data <路径>    换一个数据文件夹
   python3 serve.py --port <端口>    换一个端口，默认 8765
+  python3 serve.py --update-url <地址>  检查更新时读的地址（测试用），也可以用环境变量 PANORAMA_UPDATE_URL
 
 接口（每次请求都重新读数据文件，所以 Claude 直接改文件也能马上看到）：
   GET  /            看板页面，可以编辑；重新扫描仓库
   GET  /api/state   完整状态：设置、项目、事件、扫描结果，和静态网页里的数据一样；重新扫描仓库
   POST /api/action  执行一个操作，请求体是 JSON；成功返回 {"state": 完整状态}，失败返回 400 和 {"error": 错误代码}
                     扫描结果用上次的：操作只改项目和事件，不用每点一下都等几秒扫描；改了扫描的文件夹或账号时才重新扫描
+  POST /api/check-updates  检查更新，请求体 {"auto": 可选布尔}；返回和 /api/action 一样。联网失败也是 200，结果里 ok 为 false
 """
 import argparse
 import json
 import os
 import pathlib
+import sys
 import threading
+import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -24,6 +28,9 @@ import collect
 
 HOST = "127.0.0.1"
 PORT = 8765
+UPDATE_URL = "https://api.github.com/repos/sunnclaw/project-panorama/releases/latest"
+UPDATE_URL_ENV = "PANORAMA_UPDATE_URL"
+UPDATE_TIMEOUT = 5  # 秒；断网时页面上的“检查中”不要等太久
 
 
 class ActionError(Exception):
@@ -118,13 +125,15 @@ LANGUAGES = ("", "en", "zh-CN", "zh-TW")  # "" = 跟随浏览器
 
 
 def settings(data_dir, action):
-    """改设置：{"type": "settings", 要改的键: 新值, ...}，只能改页面上那六项，没给的键不变。
+    """改设置：{"type": "settings", 要改的键: 新值, ...}，只能改页面上那七项，没给的键不变。
     返回改了扫描的文件夹或账号没有：改了就要重新扫描。"""
     old = collect.load_data(data_dir)[0]
     changes = {k: v for k, v in action.items() if k != "type"}
-    if not set(changes) <= {"boardName", "language", "activeLimit", "stalledDays", "roots", "owners"}:
+    if not set(changes) <= {"boardName", "language", "activeLimit", "stalledDays", "roots", "owners", "autoCheckUpdates"}:
         raise ActionError("badRequest")
     if not isinstance(changes.get("boardName", ""), str) or changes.get("language", "") not in LANGUAGES:
+        raise ActionError("badRequest")
+    if not isinstance(changes.get("autoCheckUpdates", True), bool):
         raise ActionError("badRequest")
     if "boardName" in changes:
         changes["boardName"] = changes["boardName"].strip()
@@ -140,6 +149,45 @@ def settings(data_dir, action):
             raise ActionError("badFolder", root)
     collect.write_json(data_dir / collect.SETTINGS, {**old, **changes})
     return any(k in changes and changes[k] != old[k] for k in ("roots", "owners"))
+
+
+def https_or_none(v):
+    return v if isinstance(v, str) and v.startswith("https://") else None  # 页面会把它做成链接，别的协议（javascript: 等）不收
+
+
+def fetch_latest(url):
+    """读最新 Release，只取版本号、说明和 zip 链接。请求只是一个 GET，请求头只有固定的 User-Agent 和 Accept，不带任何本机信息。"""
+    req = urllib.request.Request(url, headers={"User-Agent": "project-panorama", "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=UPDATE_TIMEOUT) as r:
+        release = json.loads(r.read())
+    tag, notes = release["tag_name"], release.get("body") or ""
+    if not isinstance(tag, str) or not isinstance(notes, str):
+        raise ValueError(f"Release 格式不对：{release!r:.200}")
+    return {"latest": ".".join(map(str, collect.version_tuple(tag))), "notes": notes, "zip": https_or_none(release.get("zipball_url"))}
+
+
+def check_updates(data_dir, url, action):
+    """检查更新：{"auto": 可选布尔}。auto 时关了自动检查、或者今天已经查过，就不联网，返回 None；
+    否则联网，返回要存进设置的结果，失败也返回（记下时间，免得断网时每次打开页面都再试）。"""
+    auto = action.get("auto", False)
+    if not isinstance(auto, bool):
+        raise ActionError("badRequest")
+    settings = collect.load_data(data_dir)[0]
+    now = collect.datetime.datetime.now()
+    last = settings["lastUpdateCheck"]
+    if auto and (not settings["autoCheckUpdates"] or isinstance(last, dict) and str(last.get("at", ""))[:10] == now.date().isoformat()):
+        return None
+    try:
+        result = {"ok": True, **fetch_latest(url)}
+    except Exception as e:  # 断网、超时、返回的不是 Release：页面只显示一句提示
+        print(f"检查更新失败（{url}）：{e!r}", file=sys.stderr)
+        result = {"ok": False}
+    return {"at": now.isoformat(timespec="seconds"), **result}
+
+
+def save_check(data_dir, result):
+    if result:
+        collect.write_json(data_dir / collect.SETTINGS, {**collect.load_data(data_dir)[0], "lastUpdateCheck": result})
 
 
 ACTIONS = {
@@ -187,7 +235,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.foreign():
             return
-        if self.path != "/api/action":
+        if self.path not in ("/api/action", "/api/check-updates"):
             return self.send(404, {"error": "notFound"})
         # 只收 JSON：别的网站跨域发 JSON 要先过预检，本服务不答应预检，浏览器就不会发出去
         if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
@@ -197,10 +245,17 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:  # 请求体不是 JSON（UnicodeDecodeError 也是 ValueError）
             return self.send(400, {"error": "badRequest"})
         try:
-            if not isinstance(action, dict) or action.get("type") not in ACTIONS:
+            if not isinstance(action, dict):
+                raise ActionError("badRequest")
+            if self.path == "/api/check-updates":
+                result = check_updates(self.server.data_dir, self.server.update_url, action)  # 联网可能要几秒，不占着写入锁
+                run = lambda data_dir, _: save_check(data_dir, result)
+            elif action.get("type") in ACTIONS:
+                run = ACTIONS[action["type"]]
+            else:
                 raise ActionError("badRequest")
             with LOCK:
-                rescan = ACTIONS[action["type"]](self.server.data_dir, action)  # 只有改设置时可能返回 True
+                rescan = run(self.server.data_dir, action)  # 只有改设置时可能返回 True
                 state = self.server.state(rescan=bool(rescan))
                 collect.write_atomic(self.server.data_dir / "index.html", collect.render(state))  # 双击打开的静态网页也是最新的
         except ActionError as e:
@@ -222,10 +277,12 @@ class Server(ThreadingHTTPServer):
         return collect.load_state(self.data_dir, self.imported, self.repos)
 
 
-def make_server(data_dir, port=PORT, imported=False):
-    """建好服务但不启动；port=0 时由系统挑一个空闲端口，实际端口看 server.server_address[1]。"""
+def make_server(data_dir, port=PORT, imported=False, update_url=None):
+    """建好服务但不启动；port=0 时由系统挑一个空闲端口，实际端口看 server.server_address[1]。
+    检查更新的地址：参数 > 环境变量 PANORAMA_UPDATE_URL > GitHub 上这个仓库的最新 Release。"""
     server = Server((HOST, port), Handler)
     server.data_dir, server.imported = pathlib.Path(data_dir), imported
+    server.update_url = update_url or os.environ.get(UPDATE_URL_ENV) or UPDATE_URL
     return server
 
 
@@ -233,6 +290,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default=collect.DATA_DIR, help=f"数据文件夹，默认 {collect.DATA_DIR}")
     ap.add_argument("--port", type=int, default=PORT, help=f"端口，默认 {PORT}")
+    ap.add_argument("--update-url", help=f"检查更新时读的地址，默认 {UPDATE_URL}；也可以用环境变量 {UPDATE_URL_ENV}")
     args = ap.parse_args()
     data_dir = pathlib.Path(args.data).expanduser()
     legacy = collect.HERE / "notes.json"
@@ -240,7 +298,7 @@ def main():
     if imported:
         print(f"已把旧的 {legacy} 导入到 {data_dir}，原文件保留，之后不再读取它。")
     try:
-        server = make_server(data_dir, args.port, imported)
+        server = make_server(data_dir, args.port, imported, args.update_url)
     except OSError as e:
         raise SystemExit(f"端口 {args.port} 用不了（{e}），换一个：python3 serve.py --port <端口>")
     url = f"http://{HOST}:{server.server_address[1]}/"

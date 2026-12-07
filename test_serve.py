@@ -2,15 +2,33 @@
 import json
 import pathlib
 import shutil
+import socket
 import subprocess
 import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
+from unittest import mock
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import collect
 import serve
+
+
+class FakeReleases(BaseHTTPRequestHandler):
+    """假的 GitHub“最新 Release”接口：回 server.release（JSON），记下每个请求的路径和请求头。"""
+    def do_GET(self):
+        self.server.requests.append((self.path, dict(self.headers)))
+        raw = json.dumps(self.server.release).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def log_message(self, *args):
+        pass
 
 
 class ServerTest(unittest.TestCase):
@@ -272,6 +290,115 @@ class ServerTest(unittest.TestCase):
         (self.data / "events.jsonl").write_text('{"project": "moss", "type": "decision", "text": "手写"}', encoding="utf-8")
         self.request("/api/action", {"type": "statusChange", "project": "moss", "status": "paused"})
         self.assertEqual([e["type"] for e in self.events()], ["decision", "statusChange"])
+
+    def fake_releases(self, tag, body="新功能"):
+        """启动假的 Release 服务，让被测服务去查它。"""
+        fake = ThreadingHTTPServer(("127.0.0.1", 0), FakeReleases)
+        fake.release = {"tag_name": tag, "body": body, "zipball_url": "https://example.com/v.zip", "html_url": "https://example.com/r"}
+        fake.requests = []
+        threading.Thread(target=fake.serve_forever, daemon=True).start()
+        self.addCleanup(fake.server_close)
+        self.addCleanup(fake.shutdown)
+        self.server.update_url = f"http://127.0.0.1:{fake.server_address[1]}/repos/x/y/releases/latest"
+        return fake
+
+    def check(self, auto=False):
+        return self.request("/api/check-updates", {"auto": auto})
+
+    def test_check_finds_a_newer_version_and_saves_the_result(self):
+        self.fake_releases("v9.0.0", "- 看板更快")
+        status, body = self.check()
+        self.assertEqual(status, 200)
+        state = body["state"]
+        self.assertEqual(state["version"], collect.VERSION)
+        self.assertTrue(state["updateAvailable"])
+        last = state["settings"]["lastUpdateCheck"]
+        self.assertEqual((last["ok"], last["latest"], last["notes"], last["zip"]), (True, "9.0.0", "- 看板更快", "https://example.com/v.zip"))
+        self.assertRegex(last["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$")
+        self.assertEqual(self.settings_file()["lastUpdateCheck"], last)
+        self.assertEqual(self.request("/api/state")[1]["settings"]["lastUpdateCheck"], last)
+
+    def test_check_says_up_to_date_when_latest_is_the_current_version(self):
+        self.fake_releases("v" + collect.VERSION)
+        state = self.check()[1]["state"]
+        self.assertFalse(state["updateAvailable"])
+        self.assertEqual((state["settings"]["lastUpdateCheck"]["ok"], state["settings"]["lastUpdateCheck"]["latest"]), (True, collect.VERSION))
+
+    def test_versions_compare_as_numbers(self):
+        fake = self.fake_releases("v0.10.0")
+        with mock.patch.object(collect, "VERSION", "0.9.0"):
+            self.assertTrue(self.check()[1]["state"]["updateAvailable"])
+        fake.release["tag_name"] = "v0.9.0"
+        with mock.patch.object(collect, "VERSION", "0.10.0"):
+            self.assertFalse(self.check()[1]["state"]["updateAvailable"])
+
+    def test_network_failure_or_bad_reply_is_saved_as_a_failed_check(self):
+        with socket.socket() as s:  # 拿一个空闲端口再关掉：连过去会被拒绝
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        self.server.update_url = f"http://127.0.0.1:{port}/latest"
+        status, body = self.check()
+        self.assertEqual(status, 200)
+        last = body["state"]["settings"]["lastUpdateCheck"]
+        self.assertEqual(set(last), {"at", "ok"})
+        self.assertFalse(last["ok"])
+        self.assertFalse(body["state"]["updateAvailable"])
+        self.assertEqual(self.settings_file()["lastUpdateCheck"], last)
+        fake = self.fake_releases("not-a-version")
+        self.assertFalse(self.check()[1]["state"]["settings"]["lastUpdateCheck"]["ok"])
+        fake.release = ["x"]
+        self.assertFalse(self.check()[1]["state"]["settings"]["lastUpdateCheck"]["ok"])
+
+    def test_auto_check_runs_at_most_once_a_day_and_check_now_always_runs(self):
+        fake = self.fake_releases("v9.0.0")
+        first = self.check(auto=True)[1]["state"]["settings"]["lastUpdateCheck"]
+        self.assertEqual(len(fake.requests), 1)
+        self.assertEqual(self.check(auto=True)[1]["state"]["settings"]["lastUpdateCheck"], first)
+        self.assertEqual(len(fake.requests), 1)
+        self.check()
+        self.assertEqual(len(fake.requests), 2)
+        yesterday = (collect.datetime.datetime.now() - collect.datetime.timedelta(days=1)).isoformat(timespec="seconds")
+        collect.write_json(self.data / "settings.json", {**self.settings_file(), "lastUpdateCheck": {**first, "at": yesterday}})
+        self.check(auto=True)
+        self.assertEqual(len(fake.requests), 3)
+
+    def test_auto_check_off_never_goes_online_but_check_now_works(self):
+        fake = self.fake_releases("v9.0.0")
+        self.assertEqual(self.request("/api/action", {"type": "settings", "autoCheckUpdates": False})[0], 200)
+        self.assertFalse(self.settings_file()["autoCheckUpdates"])
+        status, body = self.check(auto=True)
+        self.assertEqual(status, 200)
+        self.assertIsNone(body["state"]["settings"]["lastUpdateCheck"])
+        self.assertEqual(fake.requests, [])
+        self.assertTrue(self.check()[1]["state"]["updateAvailable"])
+        self.assertEqual(len(fake.requests), 1)
+
+    def test_check_request_carries_no_local_information(self):
+        fake = self.fake_releases("v9.0.0")
+        self.check()
+        [(path, headers)] = fake.requests
+        self.assertEqual(path, "/repos/x/y/releases/latest")  # 没有查询参数
+        self.assertEqual(headers["User-Agent"], "project-panorama")  # 不是 Python-urllib/3.x，不带 Python 版本
+        self.assertLessEqual(set(headers), {"Host", "User-Agent", "Accept", "Accept-Encoding", "Connection"})
+
+    def test_update_url_comes_from_argument_then_environment(self):
+        with mock.patch.dict("os.environ", {serve.UPDATE_URL_ENV: "http://127.0.0.1:1/env"}):
+            for url, expected in [(None, "http://127.0.0.1:1/env"), ("http://127.0.0.1:1/arg", "http://127.0.0.1:1/arg")]:
+                s = serve.make_server(self.data, 0, update_url=url)
+                s.server_close()
+                self.assertEqual(s.update_url, expected)
+        with mock.patch.dict("os.environ", clear=True):
+            s = serve.make_server(self.data, 0)
+            s.server_close()
+            self.assertEqual(s.update_url, "https://api.github.com/repos/sunnclaw/project-panorama/releases/latest")
+
+    def test_invalid_check_requests_are_rejected(self):
+        before = (self.data / "settings.json").read_bytes()
+        for body in [{"auto": "yes"}, ["auto"]]:
+            with self.subTest(body=body):
+                self.assertEqual(self.request("/api/check-updates", body), (400, {"error": "badRequest"}))
+        self.assertEqual(self.request("/api/action", {"type": "settings", "autoCheckUpdates": "no"}), (400, {"error": "badRequest"}))
+        self.assertEqual((self.data / "settings.json").read_bytes(), before)
 
 
 if __name__ == "__main__":
