@@ -135,6 +135,9 @@ def import_notes(notes, repos):
 def load_data(data_dir):
     """读回 (设置, 项目, 事件)。缺的字段用默认值补；事件里解析不了的行跳过并提示。"""
     settings = {**DEFAULT_SETTINGS, **json.loads((data_dir / SETTINGS).read_text(encoding="utf-8"))}
+    for key in ("activeLimit", "stalledDays"):
+        if type(settings[key]) is not int or settings[key] < 0:  # type() 而不是 isinstance：true/false 不算数字
+            raise ValueError(f"{SETTINGS}：{key} 是 {settings[key]!r}，必须是不小于 0 的整数")
     projects = {}
     for pid, p in json.loads((data_dir / PROJECTS).read_text(encoding="utf-8")).items():
         projects[pid] = {"title": pid, **DEFAULT_PROJECT, **p}
@@ -283,6 +286,37 @@ def fake_repos(notes):
     return repos
 
 
+def derive(settings, projects, events, stats, today):
+    """派生规则（页面只显示，不再自己算）：每个项目的当前阶段、最近一条事件、停滞、超出上限。"""
+    cutoff = (today - datetime.timedelta(settings["stalledDays"])).isoformat()
+    latest = {}
+    for e in events:  # 同一时刻的取文件里靠后的一条；at 都是 ISO 本地时间，按字符串比就是按时间比
+        if str(e.get("at") or "") >= str(latest.get(e.get("project"), {}).get("at") or ""):
+            latest[e.get("project")] = e
+    active = [pid for pid, p in projects.items() if p["status"] == "active"]
+    over = len(active) > settings["activeLimit"]
+    derived, review = {}, []
+    for pid, p in projects.items():
+        last_event = str(latest.get(pid, {}).get("at") or "")[:10]
+        is_active = p["status"] == "active"
+        derived[pid] = {
+            "stage": next((m["name"] for m in p["milestones"] if not m.get("done")), None),
+            "latestEvent": latest.get(pid),
+            # 最后活动（提交，或普通文件夹的修改日期）和最近一条事件都早于期限才算停滞；两样都没有也算
+            "stalled": is_active and not any(d and d >= cutoff for d in (stats[pid]["last"], last_event)),
+            "overLimit": is_active and over,
+        }
+        flags = {"stalled": derived[pid]["stalled"], "noNextStep": is_active and not p["nextStep"].strip(), "overLimit": derived[pid]["overLimit"]}
+        if any(flags.values()):
+            review.append({"project": pid, "reasons": [k for k, v in flags.items() if v]})
+    return {
+        "derived": derived,
+        "needsReview": review,
+        "doNow": [{"project": pid, "nextStep": projects[pid]["nextStep"]} for pid in active if projects[pid]["nextStep"].strip()],
+        "activeCount": len(active),
+    }
+
+
 def build(settings, projects, events, repos, updated, imported=False):
     """把设置、项目、事件和扫描结果合成页面数据（也是本地服务返回的完整状态）。"""
     today = datetime.date.today()
@@ -295,6 +329,7 @@ def build(settings, projects, events, repos, updated, imported=False):
         "imported": imported,
         "days": [(today - datetime.timedelta(d)).isoformat() for d in range(DAYS - 1, -1, -1)],
         **groups,  # projectStats / repos / unassigned / others
+        **derive(settings, projects, events, groups["projectStats"], today),
         "settings": settings,
         "projects": projects,
         "events": events,

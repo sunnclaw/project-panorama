@@ -61,6 +61,15 @@ class DataFolderTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "paths"):
                     collect.load_data(self.data)
 
+    def test_limit_and_stalled_days_must_be_non_negative_integers(self):
+        collect.init_data(self.data, self.legacy)
+        for key in ("activeLimit", "stalledDays"):
+            for bad in ("14", None, -1, True, 2.5):
+                with self.subTest(key=key, value=bad):
+                    (self.data / "settings.json").write_text(json.dumps({key: bad}), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, key):
+                        collect.load_data(self.data)
+
     def test_write_atomic_does_not_share_a_fixed_temp_name(self):
         target = self.tmp / "projects.json"
         (self.tmp / "projects.json.tmp").mkdir()  # 另一个写入者占着固定的临时名
