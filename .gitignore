@@ -1,0 +1,9 @@
+# 你自己的数据，不进仓库
+notes.json
+index.html
+demo.html
+项目看板.md
+简报/
+.claude/
+.DS_Store
+__pycache__/

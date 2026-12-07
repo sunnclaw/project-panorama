@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>项目全景</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f4f8f6; --surface: #ffffff; --line: #e6ece9;
+  --text: #1c2421; --text-2: #63706b; --accent: #00a383; --accent-soft: #e3f5f0;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s-other: #b9c3bf;
+  --warn: #b26a00; --warn-soft: #fff4e0;
+  --glass: rgba(255,255,255,.78); --shadow: 0 1px 2px rgba(20,40,32,.04), 0 8px 24px rgba(20,40,32,.06);
+  --lift: 0 2px 4px rgba(20,40,32,.06), 0 18px 40px rgba(20,40,32,.14);
+  --ease: cubic-bezier(.2,.8,.2,1);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #131816; --surface: #1b211f; --line: #2a3330;
+    --text: #ecf1ef; --text-2: #96a39e; --accent: #2cc5a4; --accent-soft: #17332d;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s-other: #56615d;
+    --warn: #e7a84a; --warn-soft: #33290f;
+    --glass: rgba(30,37,34,.78); --shadow: 0 1px 2px rgba(0,0,0,.3); --lift: 0 18px 40px rgba(0,0,0,.5);
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; }
+main { max-width: 1200px; margin: 0 auto; padding: 36px 24px 130px; }
+h1 { font-size: 26px; margin: 0; letter-spacing: .5px; }
+h4 { font-size: 13px; margin: 18px 0 6px; color: var(--text-2); font-weight: 600; }
+.sub { color: var(--text-2); font-size: 13px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+
+/* 模块网格：12 列，模块可拖动排序、拖右下角改尺寸 */
+#grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 14px; align-items: start; margin-top: 22px; }
+.mod { position: relative; display: flex; flex-direction: column; min-width: 0; box-shadow: var(--shadow);
+  transition: box-shadow .3s var(--ease), border-color .3s var(--ease);
+  animation: rise .5s var(--ease) backwards; animation-delay: calc(var(--i) * 55ms); }
+.mod:hover { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.mod.drag { z-index: 5; pointer-events: none; box-shadow: var(--lift); transition: box-shadow .2s; }
+.mod.settle { transition: transform .28s var(--ease), box-shadow .28s; }
+.mhead { display: flex; align-items: center; gap: 8px; padding: 14px 20px 0; font-weight: 600; font-size: 15px; cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+.mhead:active { cursor: grabbing; }
+.grip { color: var(--text-2); opacity: 0; letter-spacing: -2px; font-size: 12px; transition: opacity .2s; margin-left: -8px; }
+.mod:hover .grip { opacity: .7; }
+.mbody { padding: 12px 20px 20px; overflow: auto; flex: 1; min-height: 0; }
+.rz { position: absolute; right: 2px; bottom: 2px; width: 22px; height: 22px; cursor: nwse-resize; opacity: 0; transition: opacity .2s; touch-action: none; }
+.rz::after { content: ""; position: absolute; right: 5px; bottom: 5px; width: 9px; height: 9px; border-right: 2px solid var(--text-2); border-bottom: 2px solid var(--text-2); border-radius: 0 0 4px 0; }
+.mod:hover .rz, .rz:active { opacity: .7; }
+@media (max-width: 760px) { .mod { grid-column: 1 / -1 !important; } }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px 20px; }
+.kpi b { display: block; font-size: 32px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.kpi span { color: var(--text-2); font-size: 13px; }
+ol.focus { margin: 0; padding: 0; list-style: none; counter-reset: n; }
+ol.focus li { counter-increment: n; padding: 7px 0 7px 36px; position: relative; }
+ol.focus li::before { content: counter(n); position: absolute; left: 0; top: 7px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 13px; text-align: center; line-height: 24px; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--text-2); margin-bottom: 8px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { fill: var(--text-2); font-size: 11px; }
+.growY { transform-box: fill-box; transform-origin: bottom; animation: growY .7s var(--ease) backwards; animation-delay: calc(var(--d) * 14ms + 150ms); }
+.growX { transform-origin: left; animation: growX .7s var(--ease) backwards; animation-delay: calc(var(--d) * 40ms + 150ms); }
+@keyframes growY { from { transform: scaleY(0); } }
+@keyframes growX { from { transform: scaleX(0); } }
+.phead { display: flex; gap: 18px; align-items: center; }
+.ring { width: 84px; flex: none; }
+.ring text { fill: var(--text); font-size: 15px; font-weight: 700; }
+.tag { display: inline-block; font-size: 12px; padding: 1px 10px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); margin-top: 4px; }
+.tag.paused { background: var(--line); color: var(--text-2); }
+.steps { display: flex; gap: 3px; margin: 16px 0 6px; }
+.steps i { flex: 1; height: 8px; border-radius: 4px; background: var(--line); }
+.steps i.done { background: var(--accent); }
+.stats { display: flex; gap: 6px 20px; font-size: 13px; color: var(--text-2); flex-wrap: wrap; }
+.stats b { color: var(--text); font-variant-numeric: tabular-nums; }
+ul { margin: 0; padding-left: 18px; }
+li { margin: 3px 0; }
+.blockers { background: var(--warn-soft); border-radius: 10px; padding: 10px 14px; margin-top: 14px; }
+.blockers h4 { margin-top: 0; color: var(--warn); }
+.who { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+.rows { display: grid; grid-template-columns: max-content 1fr max-content; gap: 10px 12px; align-items: center; font-size: 13px; }
+.rows .bar { height: 12px; border-radius: 0 4px 4px 0; background: var(--s1); min-width: 2px; }
+.rows .stack { display: flex; gap: 2px; height: 12px; }
+.rows .stack i { border-radius: 3px; }
+.rows .sub { text-align: right; }
+.prog { display: flex; gap: 16px; align-items: center; padding: 6px 0; }
+.prog .ring { width: 64px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+th { color: var(--text-2); font-weight: 600; }
+th, td:not(:first-child) { white-space: nowrap; }
+tr { transition: background .2s; }
+tr:hover td { background: color-mix(in srgb, var(--accent-soft) 50%, transparent); }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+#tip { position: fixed; pointer-events: none; background: var(--text); color: var(--bg); font-size: 12px; padding: 6px 10px; border-radius: 8px; white-space: pre; opacity: 0; transition: opacity .15s; z-index: 9; }
+.hit { fill: transparent; transition: fill .15s; }
+.hit:hover { fill: color-mix(in srgb, var(--line) 50%, transparent); }
+
+/* 底部 dock */
+#dock { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; gap: 4px; padding: 6px; border-radius: 22px;
+  background: var(--glass); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4); border: 1px solid var(--line); box-shadow: var(--lift); z-index: 8; }
+#dock button { position: relative; z-index: 1; font: inherit; font-size: 13px; color: var(--text-2); background: none; border: 0; padding: 8px 18px; border-radius: 16px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 2px; transition: color .25s, transform .25s var(--ease); }
+#dock button svg { width: 22px; height: 22px; }
+#dock button svg * { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#dock button:hover { color: var(--text); transform: translateY(-2px); }
+#dock button:active { transform: scale(.96); }
+#dock button[aria-current] { color: var(--accent); }
+#dock button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#pill { position: absolute; top: 6px; bottom: 6px; left: 0; border-radius: 16px; background: var(--accent-soft); transition: transform .4s var(--ease), width .4s var(--ease); }
+#dock .sep { width: 1px; margin: 8px 4px; background: var(--line); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>项目全景</h1>
+  <div class="sub"><span id="stamp"></span><span id="saved"></span></div>
+  <div id="grid"></div>
+</main>
+<nav id="dock" aria-label="页面"><div id="pill"></div></nav>
+<div id="tip"></div>
+<script>window.DATA = /*DATA*/null;</script>
+<script>
+const D = window.DATA, N = D.notes;
+const SVG = 'http://www.w3.org/2000/svg';
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE = 'cubic-bezier(.2,.8,.2,1)';
+// 所有文字都走 textContent，不拼 HTML
+function el(tag, attrs, ...kids) {
+  const svg = ['svg', 'rect', 'circle', 'text', 'line', 'path'].includes(tag);
+  const e = svg ? document.createElementNS(SVG, tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  for (const k of kids.flat(2)) if (k != null && k !== false) e.append(k);
+  return e;
+}
+const tip = document.getElementById('tip');
+function hover(e, text) {
+  e.addEventListener('mousemove', ev => { tip.textContent = text; tip.style.opacity = 1; tip.style.left = Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px'; tip.style.top = ev.clientY + 14 + 'px'; });
+  e.addEventListener('mouseleave', () => tip.style.opacity = 0);
+}
+const sum = a => a.reduce((x, y) => x + y, 0);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const daysAgo = d => d ? Math.round((new Date(D.generated.slice(0, 10)) - new Date(d)) / 864e5) : null;
+const ago = d => { const n = daysAgo(d); return n == null ? '没有提交' : n === 0 ? '今天' : n + ' 天前'; };
+const title = r => N.projects[r.name]?.title || r.name;
+const tracked = D.repos.filter(r => N.projects[r.name]).sort((a, b) => (N.projects[a.name].status !== 'active') - (N.projects[b.name].status !== 'active'));
+const todos = tracked.flatMap(r => N.projects[r.name].todos);
+const mine = t => t.who === '你';
+document.getElementById('stamp').textContent = `数据更新于 ${D.generated} · 判断更新于 ${N.updated} · 拖标题换位置，拖右下角改尺寸`;
+
+function countUp(node, n) {
+  if (RM) return void (node.textContent = n);
+  const t0 = performance.now();
+  (function tick(t) { const p = clamp((t - t0) / 700, 0, 1); node.textContent = Math.round(n * (1 - (1 - p) ** 3)); if (p < 1) requestAnimationFrame(tick); })(t0);
+}
+function ring(done, total) {
+  const r = 34, c = 2 * Math.PI * r, arc = el('circle', { cx: 42, cy: 42, r, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 8, 'stroke-linecap': 'round', 'stroke-dasharray': `${c * done / total} ${c}`, transform: 'rotate(-90 42 42)' });
+  if (!RM) arc.animate([{ strokeDasharray: `0 ${c}` }, { strokeDasharray: `${c * done / total} ${c}` }], { duration: 900, delay: 200, easing: EASE, fill: 'backwards' });
+  return el('svg', { class: 'ring', viewBox: '0 0 84 84', role: 'img', 'aria-label': `完成 ${done}/${total}` },
+    el('circle', { cx: 42, cy: 42, r, fill: 'none', stroke: 'var(--line)', 'stroke-width': 8 }), arc,
+    el('text', { x: 42, y: 47, 'text-anchor': 'middle' }, `${done}/${total}`));
+}
+
+// ---------- 模块 ----------
+const MODS = {};
+const mod = (id, view, title, w, render) => MODS[id] = { id, view, title, w, render };
+
+mod('kpi', 'overview', '一眼看全', 12, () => el('div', { class: 'kpis' }, [
+  [tracked.filter(r => N.projects[r.name].status === 'active').length, '正在推进的项目'],
+  [todos.filter(mine).length, '等你办的事'],
+  [todos.length - todos.filter(mine).length, 'Claude 可以办的事'],
+  [sum(D.repos.map(r => r.ahead || 0)), '没推送的提交'],
+  [sum(D.repos.map(r => r.dirty)), '没提交的文件'],
+].map(([n, label]) => { const b = el('b', {}, '0'); countUp(b, n); return el('div', { class: 'kpi' }, b, el('span', {}, label)); })));
+
+mod('focus', 'overview', '现在最该做的', 5, () => el('ol', { class: 'focus' }, N.focus.map(f => el('li', {}, f))));
+
+mod('activity', 'overview', '近 30 天的提交', 7, () => {
+  const top = [...D.repos].filter(r => sum(r.daily)).sort((a, b) => sum(b.daily) - sum(a.daily));
+  const series = top.slice(0, 3).map((r, i) => ({ name: title(r), daily: r.daily, color: `var(--s${i + 1})` }));
+  const rest = top.slice(3);
+  if (rest.length) series.push({ name: '其他', daily: D.days.map((_, i) => sum(rest.map(r => r.daily[i]))), color: 'var(--s-other)' });
+  const W = 640, H = 240, L = 30, B = 22, n = D.days.length, step = (W - L) / n, bw = step - 6;
+  const totals = D.days.map((_, i) => sum(series.map(s => s.daily[i])));
+  const max = Math.max(4, Math.ceil(Math.max(...totals) / 20) * 20), y = v => (H - B) * (1 - v / max);
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': '近 30 天每天的提交数' });
+  for (let t = 0; t <= max; t += max / 4) svg.append(
+    el('line', { x1: L, x2: W, y1: y(t), y2: y(t), stroke: 'var(--line)' }),
+    el('text', { x: L - 6, y: y(t) + 4, 'text-anchor': 'end' }, String(t)));
+  D.days.forEach((d, i) => {
+    const x = L + i * step + 3; let acc = 0;
+    series.forEach(s => {
+      const v = s.daily[i]; if (!v) return;
+      svg.append(el('rect', { class: 'growY', style: `--d:${i}`, x, y: y(acc + v), width: bw, height: Math.max(y(0) - y(v) - 2, 1), rx: 3, fill: s.color })); // 段间留 2px
+      acc += v;
+    });
+    if (i % 5 === 4 || i === n - 1) svg.append(el('text', { x: x + bw / 2, y: H - 6, 'text-anchor': 'middle' }, d.slice(5).replace('-', '/')));
+    const hit = el('rect', { class: 'hit', x: L + i * step, y: 0, width: step, height: H - B });
+    hover(hit, `${d}　共 ${totals[i]} 个提交` + series.filter(s => s.daily[i]).map(s => `\n${s.name}　${s.daily[i]}`).join(''));
+    svg.append(hit);
+  });
+  return [el('div', { class: 'legend' }, series.map(s => el('span', {}, el('i', { style: `background:${s.color}` }), `${s.name} ${sum(s.daily)}`))), svg];
+});
+
+mod('progress', 'overview', '里程碑进度', 6, () => tracked.filter(r => N.projects[r.name].milestones.length).map(r => {
+  const p = N.projects[r.name], done = p.milestones.filter(m => m.done).length, next = p.milestones.find(m => !m.done);
+  return el('div', { class: 'prog' }, ring(done, p.milestones.length), el('div', {}, el('b', {}, p.title), el('div', { class: 'sub' }, p.stage + (next ? ` · 下一步：${next.name}` : ''))));
+}));
+
+mod('split', 'overview', '待办分工', 6, () => {
+  const rows = tracked.filter(r => N.projects[r.name].todos.length), max = Math.max(...rows.map(r => N.projects[r.name].todos.length));
+  return [
+    el('div', { class: 'legend' }, el('span', {}, el('i', { style: 'background:var(--s2)' }), '等你办'), el('span', {}, el('i', { style: 'background:var(--s1)' }), 'Claude 可以办')),
+    el('div', { class: 'rows' }, rows.map((r, i) => {
+      const t = N.projects[r.name].todos, you = t.filter(mine).length, ai = t.length - you;
+      const stack = el('div', { class: 'stack growX', style: `--d:${i};width:${t.length / max * 100}%` }, el('i', { style: `flex:${you};background:var(--s2)` }), el('i', { style: `flex:${ai};background:var(--s1)` }));
+      hover(stack, `${title(r)}\n等你办　${you}\nClaude 可以办　${ai}`);
+      return [el('div', {}, title(r)), el('div', {}, stack), el('div', { class: 'sub' }, `你 ${you} · Claude ${ai}`)];
+    }))];
+});
+
+const todoList = (list, color) => el('ul', { style: 'list-style:none;padding:0' }, list.map(t => el('li', {}, el('i', { class: 'who', style: `background:${color}` }), t.text)));
+tracked.forEach(r => mod('p:' + r.name, 'projects', title(r), 6, () => {
+  const p = N.projects[r.name], done = p.milestones.filter(m => m.done).length, next = p.milestones.find(m => !m.done);
+  const you = p.todos.filter(mine), ai = p.todos.filter(t => !mine(t));
+  const steps = el('div', { class: 'steps' }, p.milestones.map(m => { const i = el('i', { class: m.done ? 'done' : '' }); hover(i, (m.done ? '已完成：' : '未完成：') + m.name); return i; }));
+  return [
+    el('div', { class: 'phead' }, p.milestones.length ? ring(done, p.milestones.length) : null,
+      el('div', {}, el('div', { class: 'sub' }, p.tagline), el('span', { class: 'tag' + (p.status === 'paused' ? ' paused' : '') }, p.stage))),
+    p.milestones.length ? [steps, el('div', { class: 'sub' }, next ? `下一步：${next.name}` : '里程碑全部完成')] : null,
+    el('div', { class: 'stats', style: 'margin-top:14px' },
+      el('span', {}, '上次提交 ', el('b', {}, ago(r.last))),
+      el('span', {}, '近 30 天 ', el('b', {}, String(sum(r.daily))), ' 个提交'),
+      el('span', {}, '没推送 ', el('b', {}, r.ahead == null ? '无远端' : String(r.ahead))),
+      el('span', {}, '没提交 ', el('b', {}, String(r.dirty)), ' 个文件')),
+    p.blockers.length ? el('div', { class: 'blockers' }, el('h4', {}, '卡点'), el('ul', {}, p.blockers.map(b => el('li', {}, b)))) : null,
+    you.length ? [el('h4', {}, `等你办（${you.length}）`), todoList(you, 'var(--s2)')] : null,
+    ai.length ? [el('h4', {}, `Claude 可以办（${ai.length}）`), todoList(ai, 'var(--s1)')] : null];
+}));
+
+mod('dirty', 'repos', '搁置的仓库里没提交的文件', 5, () => {
+  const list = D.repos.filter(r => r.dirty && !N.projects[r.name]).sort((a, b) => b.dirty - a.dirty), max = list[0]?.dirty || 1;
+  return el('div', { class: 'rows' }, list.map((r, i) => {
+    const bar = el('div', {}, el('div', { class: 'bar growX', style: `--d:${i};width:${r.dirty / max * 100}%` }));
+    hover(bar, `${r.path}\n${r.dirty} 个文件没提交，分支 ${r.branch || '无'}`);
+    return [el('div', {}, r.name), bar, el('div', { class: 'sub' }, `${r.dirty} 个 · ${ago(r.last)}`)];
+  }));
+});
+
+mod('table', 'repos', '全部仓库', 7, () => el('table', {},
+  el('tr', {}, ['仓库', '分支', '上次提交', '近 30 天', '没推送', '没提交'].map((t, i) => el('th', { class: i > 2 ? 'n' : '' }, t))),
+  D.repos.map(r => el('tr', {},
+    el('td', {}, title(r), el('div', { class: 'sub' }, r.path)), el('td', {}, r.branch || '—'), el('td', {}, ago(r.last)),
+    el('td', { class: 'n' }, String(sum(r.daily))), el('td', { class: 'n' }, r.ahead == null ? '无远端' : String(r.ahead)), el('td', { class: 'n' }, String(r.dirty))))));
+
+// ---------- 布局：保存、排序、改尺寸 ----------
+const VIEWS = [
+  ['overview', '总览', 'M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z'],
+  ['projects', '项目', 'M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z'],
+  ['repos', '仓库', 'M6 4v10a4 4 0 0 0 4 4h4M6 4a2 2 0 1 0 0 .01M18 18a2 2 0 1 0 0 .01M18 8a2 2 0 1 0 0 .01M18 10c0 3-3 4-6 4'],
+];
+// 发布成 artifact 时页面在沙盒里，没有 localStorage，用它提供的 db；本地直接打开时用 localStorage
+const say = msg => document.getElementById('saved').textContent = msg;
+// 先试 artifact 自带的 db（发布版在沙盒里），不行就用浏览器的 localStorage（本地直接打开时）
+const store = (() => {
+  const KEY = 'dashboard-layout-v1'; let ref = null;
+  return {
+    async load() {
+      try {
+        const db = window.claude && await claude.use('db');
+        if (db) { const r = db.doc('layout/main'), s = await r.get(); ref = r; return s.exists ? s.data() : null; }
+      } catch {}
+      try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; }
+    },
+    async save(v) {
+      try { ref ? await ref.set(v) : localStorage.setItem(KEY, JSON.stringify(v)); say(' · 布局已保存'); }
+      catch (e) { say(' · 这个窗口里布局存不上（' + (e.code || e.name) + '），刷新后会恢复原样'); }
+    },
+  };
+})();
+let layout = {}, view = VIEWS.some(v => '#' + v[0] === location.hash) ? location.hash.slice(1) : 'overview';
+function normalize(saved) {
+  layout = {};
+  for (const [v] of VIEWS) {
+    const all = Object.values(MODS).filter(m => m.view === v);
+    const kept = (saved?.[v] || []).filter(it => MODS[it.id]?.view === v).map(it => ({ id: it.id, w: clamp(it.w | 0, 3, 12), h: it.h || null }));
+    layout[v] = [...kept, ...all.filter(m => !kept.some(k => k.id === m.id)).map(m => ({ id: m.id, w: m.w, h: null }))]; // 新模块排在后面
+  }
+}
+const grid = document.getElementById('grid');
+const item = sec => layout[view].find(it => it.id === sec.dataset.id);
+const applySize = (sec, it) => { sec.style.gridColumn = `span ${it.w}`; sec.style.height = it.h ? it.h + 'px' : ''; };
+
+function flip(change) {
+  const items = [...grid.children].filter(c => !c.classList.contains('drag')), first = items.map(c => c.getBoundingClientRect());
+  change();
+  items.forEach((c, i) => {
+    const l = c.getBoundingClientRect(), dx = first[i].left - l.left, dy = first[i].top - l.top;
+    if (!RM && (dx || dy)) { c._flip = true; c.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: 280, easing: EASE }).onfinish = () => c._flip = false; }
+  });
+}
+function bindDrag(sec, head) {
+  head.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    const r = sec.getBoundingClientRect(), gx = e.clientX - r.left, gy = e.clientY - r.top;
+    let moved = false;
+    try { head.setPointerCapture(e.pointerId); } catch {}
+    const move = ev => {
+      if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 5) return;
+      if (!moved) { moved = true; sec.classList.add('drag'); }
+      sec.style.transform = '';
+      let b = sec.getBoundingClientRect();
+      const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.mod');
+      if (under && under !== sec && !under._flip) { // 正在让位的模块先不参与换位
+        const u = under.getBoundingClientRect(), after = !!(sec.compareDocumentPosition(under) & Node.DOCUMENT_POSITION_FOLLOWING);
+        // 同一行看左右中线，不同行看上下中线，过了中线才换位，避免来回抖
+        const past = Math.abs(b.top - u.top) < u.height / 2 ? ev.clientX > u.left + u.width / 2 : ev.clientY > u.top + u.height / 2;
+        if (past === after) { flip(() => under[after ? 'after' : 'before'](sec)); b = sec.getBoundingClientRect(); }
+      }
+      sec.style.transform = `translate(${ev.clientX - b.left - gx}px,${ev.clientY - b.top - gy}px) scale(1.015)`;
+    };
+    const up = () => {
+      for (const t of ['pointermove', 'pointerup', 'pointercancel']) document.removeEventListener(t, t === 'pointermove' ? move : up);
+      if (!moved) return;
+      sec.classList.replace('drag', 'settle'); sec.style.transform = '';
+      setTimeout(() => sec.classList.remove('settle'), 300);
+      layout[view] = [...grid.children].map(c => item(c));
+      store.save(layout);
+    };
+    // 监听挂在 document 上：模块拖动时自身不接收指针事件，挂在标题上会收不到松手
+    for (const t of ['pointermove', 'pointerup', 'pointercancel']) document.addEventListener(t, t === 'pointermove' ? move : up);
+  });
+}
+function bindResize(sec, rz) {
+  rz.addEventListener('pointerdown', e => {
+    e.preventDefault(); try { rz.setPointerCapture(e.pointerId); } catch {}
+    const r = sec.getBoundingClientRect(), col = (grid.clientWidth + 14) / 12, it = item(sec);
+    const move = ev => {
+      const w = clamp(Math.round((r.width + ev.clientX - e.clientX + 14) / col), 3, 12);
+      const h = Math.abs(ev.clientY - e.clientY) > 8 ? Math.max(140, Math.round((r.height + ev.clientY - e.clientY) / 20) * 20) : it.h;
+      if (w === it.w && h === it.h) return;
+      flip(() => { it.w = w; it.h = h; applySize(sec, it); });
+    };
+    const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up); store.save(layout); };
+    document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+  });
+  rz.addEventListener('dblclick', () => flip(() => { item(sec).h = null; applySize(sec, item(sec)); store.save(layout); }));
+}
+function mount() {
+  grid.replaceChildren(...layout[view].map((it, i) => {
+    const m = MODS[it.id];
+    const head = el('header', { class: 'mhead' }, el('span', { class: 'grip', 'aria-hidden': 'true' }, '⋮⋮'), el('span', {}, m.title));
+    const rz = el('i', { class: 'rz', title: '拖动改尺寸，双击恢复自动高度' });
+    const sec = el('section', { class: 'mod card', 'data-id': it.id, style: `--i:${i}` }, head, el('div', { class: 'mbody' }, m.render()), rz);
+    applySize(sec, it); bindDrag(sec, head); bindResize(sec, rz);
+    return sec;
+  }));
+}
+
+// ---------- dock ----------
+const dock = document.getElementById('dock'), pill = document.getElementById('pill');
+function go(v) {
+  view = v; history.replaceState(null, '', '#' + v);
+  for (const b of dock.querySelectorAll('[data-view]')) {
+    if (b.dataset.view === v) { b.setAttribute('aria-current', 'page'); pill.style.width = b.offsetWidth + 'px'; pill.style.transform = `translateX(${b.offsetLeft}px)`; }
+    else b.removeAttribute('aria-current');
+  }
+  mount(); scrollTo({ top: 0 });
+}
+const icon = d => el('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, el('path', { d }));
+for (const [v, label, d] of VIEWS) { const b = el('button', { 'data-view': v }, icon(d), label); b.onclick = () => go(v); dock.append(b); }
+const reset = el('button', { title: '把所有页面的模块恢复成默认位置和尺寸' }, icon('M4 12a8 8 0 1 0 2.6-5.9M4 4v4h4'), '重置布局');
+reset.onclick = () => { normalize(null); store.save(layout); mount(); };
+dock.append(el('div', { class: 'sep' }), reset);
+
+normalize(null); go(view);
+store.load().then(s => s || !window.claude ? s : new Promise(r => setTimeout(r, 1500)).then(() => store.load())).then(saved => { // artifact 的存储刚打开时可能还没连上，再试一次
+  const before = JSON.stringify(layout); if (saved) normalize(saved); if (JSON.stringify(layout) !== before) mount(); });
+</script>
+</body>
+</html>
