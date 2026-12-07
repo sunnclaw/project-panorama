@@ -111,6 +111,17 @@ class ServerTest(unittest.TestCase):
         self.request("/api/action", {"type": "statusChange", "project": "moss", "status": "paused"})
         self.assertNotIn('"served": true', (self.data / "index.html").read_text(encoding="utf-8"))
 
+    def test_broken_data_file_is_reported_on_read(self):
+        for text, detail in [("{bad", "Expecting property name"), ('{"moss": {"title": "Moss", "status": "stalled"}}', "stalled")]:
+            with self.subTest(text=text):
+                (self.data / "projects.json").write_text(text, encoding="utf-8")
+                status, body = self.request("/api/state")
+                self.assertEqual((status, body["error"]), (500, "dataError"))
+                self.assertIn(detail, body["detail"])
+                status, page = self.request("/")
+                self.assertEqual(status, 500)
+                self.assertIn(detail, page)
+
     def test_event_appended_by_hand_without_newline_stays_separate(self):
         (self.data / "events.jsonl").write_text('{"project": "moss", "type": "decision", "text": "手写"}', encoding="utf-8")
         self.request("/api/action", {"type": "statusChange", "project": "moss", "status": "paused"})

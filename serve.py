@@ -73,13 +73,19 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.foreign():
             return
-        if self.path == "/api/state":
-            self.send(200, collect.load_state(self.server.data_dir, self.server.imported))
-        elif self.path == "/":
+        if self.path not in ("/api/state", "/"):
+            return self.send(404, {"error": "notFound"})
+        try:
             state = collect.load_state(self.server.data_dir, self.server.imported)
-            self.send(200, collect.render({**state, "served": True}), "text/html; charset=utf-8")  # served：页面据此打开编辑功能
+        except Exception as e:  # 数据文件坏了（比如手改出错）：和 do_POST 一样告诉页面，服务继续跑
+            self.log_error("读取数据失败：%r", e)
+            if self.path == "/api/state":
+                return self.send(500, {"error": "dataError", "detail": str(e)})
+            return self.send(500, f"数据文件读不了 / Data file unreadable:\n{e}\n", "text/plain; charset=utf-8")
+        if self.path == "/api/state":
+            self.send(200, state)
         else:
-            self.send(404, {"error": "notFound"})
+            self.send(200, collect.render({**state, "served": True}), "text/html; charset=utf-8")  # served：页面据此打开编辑功能
 
     def do_POST(self):
         if self.foreign():
