@@ -76,8 +76,15 @@ svg text { fill: var(--text-2); font-size: 11px; }
 .edit button { cursor: pointer; background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .edit button:disabled { opacity: .5; cursor: default; }
 .edit :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.edit .err { flex-basis: 100%; color: var(--warn); font-size: 13px; }
-.edit .err:empty { display: none; }
+.err { flex-basis: 100%; color: var(--warn); font-size: 13px; }
+.err:empty { display: none; }
+.ask { flex-basis: 100%; color: var(--accent); font-size: 13px; }
+/* 勾掉按钮：点了直接生效；卡片上要 position: relative 才盖得过 .ptitle::after */
+.check { position: relative; font: inherit; font-size: 12px; line-height: 1; width: 20px; height: 20px; padding: 0; margin-right: 6px; vertical-align: -3px; cursor: pointer;
+  color: var(--accent); background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: 6px; }
+.check:hover { background: var(--accent-soft); }
+.check:disabled { opacity: .5; cursor: default; }
+.check:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 ul { margin: 0; padding-left: 18px; }
 li { margin: 3px 0; }
 .blockers { background: var(--warn-soft); border-radius: 10px; padding: 10px 14px; margin-top: 14px; }
@@ -150,9 +157,8 @@ ol.timeline time { color: var(--text-2); font-size: 13px; margin-right: 8px; fon
 <div id="tip"></div>
 <script>window.DATA = /*DATA*/null; window.STRINGS = /*STRINGS*/null;</script>
 <script>
-const D = window.DATA;
-// 完成了的待办不再显示，也不计数
-const P = Object.fromEntries(Object.entries(D.projects).map(([id, p]) => [id, { ...p, todos: p.todos.filter(td => !td.done) }]));
+// 页面数据。本地服务每次操作成功后返回新的完整状态，由 load() 换上，再 mount() 重画当前页
+let D, P, tracked, todos, EVENTS;
 // 界面文字全在 strings.json（en / zh-CN / zh-TW 键名相同），按浏览器首选语言选，不是这三种就用 English
 const LANG = (l => /^zh-(tw|hk|mo|hant)\b/i.test(l) ? 'zh-TW' : /^zh\b/i.test(l) ? 'zh-CN' : 'en')(navigator.language || '');
 const t = (key, vars = {}) => window.STRINGS[LANG][key].replace(/\{(\w+)\}/g, (_, k) => vars[k]);
@@ -187,37 +193,97 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const daysAgo = d => d ? Math.round((new Date(D.generated.slice(0, 10)) - new Date(d)) / 864e5) : null;
 const ago = d => { const n = daysAgo(d); return n == null ? t('ago.never') : n === 0 ? t('ago.today') : n === 1 ? t('ago.yesterday') : t('ago.days', { n: fmt(n) }); };
 const title = r => P[r.name]?.title || r.name;
-// 每个项目带上 collect.py 按关联路径汇总的数字；name 是项目 id
-const tracked = Object.keys(P).map(id => ({ name: id, ...D.projectStats[id] })).sort((a, b) => (P[a.name].status !== 'active') - (P[b.name].status !== 'active'));
-const todos = tracked.flatMap(r => P[r.name].todos);
 const mine = t => t.who === 'you';
 const STATUS = { idea: t('status.idea'), active: t('status.active'), paused: t('status.paused'), done: t('status.done'), dropped: t('status.dropped') };
-document.getElementById('stamp').textContent = t('stamp', { generated: fmtDate(D.generated, { dateStyle: 'medium', timeStyle: 'short' }), updated: fmtDate(D.updated) });
+function load(data) {
+  D = data;
+  // 完成了的待办不再显示，也不计数
+  P = Object.fromEntries(Object.entries(D.projects).map(([id, p]) => [id, { ...p, todos: p.todos.filter(td => !td.done) }]));
+  // 每个项目带上 collect.py 按关联路径汇总的数字；name 是项目 id
+  tracked = Object.keys(P).map(id => ({ name: id, ...D.projectStats[id] })).sort((a, b) => (P[a.name].status !== 'active') - (P[b.name].status !== 'active'));
+  todos = tracked.flatMap(r => P[r.name].todos);
+  // 每个项目的事件按时间排好：at 都是同一格式的 ISO 本地时间，按字符串比就是按时间比；同一时刻保持文件里的顺序
+  EVENTS = {};
+  for (const e of [...D.events].sort((a, b) => String(a.at ?? '') < String(b.at ?? '') ? -1 : String(a.at ?? '') > String(b.at ?? '') ? 1 : 0)) (EVENTS[e.project] ||= []).push(e);
+  document.getElementById('stamp').textContent = t('stamp', { generated: fmtDate(D.generated, { dateStyle: 'medium', timeStyle: 'short' }), updated: fmtDate(D.updated) });
+}
+load(window.DATA);
 if (D.imported) document.getElementById('saved').textContent = t('imported');
 // serve.py 提供的页面带 served；双击打开的静态网页没有，只读、不显示编辑入口
 document.getElementById('mode').textContent = t(D.served ? 'mode.editable' : 'mode.readonly');
-const ERRORS = { unknownProject: t('error.unknownProject'), badStatus: t('error.badStatus'), badRequest: t('error.badRequest'), dataError: t('error.dataError') };
-// 发一个操作给本地服务；成功返回 null，失败返回给用户看的错误文字
+const ERRORS = { unknownProject: t('error.unknownProject'), badStatus: t('error.badStatus'), badRequest: t('error.badRequest'), dataError: t('error.dataError'),
+  noNextStep: t('error.noNextStep'), unknownItem: t('error.unknownItem'), emptyText: t('error.emptyText') };
+let asking = null; // 刚完成下一步、正在问“接下来做什么”的项目 id
+// 发一个操作给本地服务；成功就换上服务返回的新状态、重画当前页（详情还开着），返回 null；失败返回给用户看的错误文字
 async function act(action) {
   try {
     const r = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action) });
-    if (r.ok) return null;
     const b = await r.json().catch(() => ({}));
-    return (ERRORS[b.error] || ERRORS.dataError) + (b.detail ? ` (${b.detail})` : '');
+    if (!r.ok || !b.state) return (ERRORS[b.error] || ERRORS.dataError) + (b.detail ? ` (${b.detail})` : '');
+    load({ ...b.state, served: true });
+    if (detail != null && !Object.hasOwn(P, detail)) location.hash = 'projects'; else mount(); // 详情里的项目被 Claude 删掉了就回看板
+    return null;
   } catch { return t('error.network'); }
+}
+// 编辑表单：提交时 build() 给出要发的操作，返回 null 表示用户在确认框里取消了；失败时错误写在表单里
+function editForm(controls, label, build) {
+  const btn = el('button', { type: 'submit' }, label), msg = el('span', { class: 'err', role: 'alert' });
+  const form = el('form', { class: 'edit' }, controls, btn, msg);
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const action = build();
+    if (!action) return;
+    btn.disabled = true; msg.textContent = '';
+    const err = await act(action);
+    if (err) { msg.textContent = err; btn.disabled = false; }
+  };
+  return form;
+}
+// 三种高风险的改状态先弹确认框，写明后果和数量；其余返回 null，直接生效
+function statusRisk(id, to) {
+  const p = P[id], limit = D.settings.activeLimit, active = Object.values(P).filter(q => q.status === 'active').length;
+  const ms = p.milestones.filter(m => !m.done).length, td = p.todos.length; // P 里的待办已经只剩没完成的
+  if (to === p.status) return null;
+  if (to === 'dropped') return t('confirm.dropped', { title: p.title });
+  if (to === 'active' && active >= limit) return t('confirm.overLimit', { title: p.title, n: fmt(active), limit: fmt(limit) });
+  if (to === 'done' && ms + td) return t('confirm.unfinished', { title: p.title, milestones: fmt(ms), todos: fmt(td) });
+  return null;
 }
 function statusForm(id, p) {
   const sel = el('select', { 'aria-label': t('edit.status') }, Object.entries(STATUS).map(([s, label]) => el('option', s === p.status ? { value: s, selected: '' } : { value: s }, label)));
   const reason = el('input', { type: 'text', placeholder: t('edit.reason'), 'aria-label': t('edit.reason') });
-  const btn = el('button', { type: 'submit' }, t('edit.save')), msg = el('span', { class: 'err', role: 'alert' });
-  const form = el('form', { class: 'edit' }, sel, reason, btn, msg);
-  form.onsubmit = async e => {
-    e.preventDefault(); btn.disabled = true; msg.textContent = '';
-    const err = await act({ type: 'statusChange', project: id, status: sel.value, reason: reason.value });
-    if (err) { msg.textContent = err; btn.disabled = false; } else location.reload(); // shortcut: 整页重新加载拿最新数据，看板页（工单 05）再改成局部刷新
-  };
-  return form;
+  return editForm([sel, reason], t('edit.save'), () => {
+    const risk = statusRisk(id, sel.value);
+    return risk && !confirm(risk) ? null : { type: 'statusChange', project: id, status: sel.value, reason: reason.value };
+  });
 }
+// 写或改下一步（不产生事件）；有下一步时旁边是“完成下一步”，完成后同一个框问接下来做什么，可以留空
+function nextStepForm(id, p) {
+  const input = el('input', { type: 'text', value: p.nextStep, placeholder: t('edit.nextStep'), 'aria-label': t('edit.nextStep') });
+  const ask = asking === id ? el('span', { class: 'ask' }, t('edit.whatsNext')) : null;
+  if (ask) queueMicrotask(() => input.focus()); // 等 mount() 把表单放进页面再聚焦
+  return editForm([ask, p.nextStep ? checkBtn(t('edit.nextStepDone'), { type: 'nextStepDone', project: id }, () => askNext(id)) : null, input],
+    t('edit.saveNextStep'), () => { asking = null; return { type: 'setNextStep', project: id, text: input.value }; });
+}
+function askNext(id) {
+  asking = id;
+  if (detail === id) mount(); else location.hash = 'project/' + encodeURIComponent(id); // 从卡片上完成的，打开详情去问
+}
+function decisionForm(id) {
+  const input = el('input', { type: 'text', placeholder: t('edit.decision'), 'aria-label': t('edit.decision') });
+  return editForm([input], t('edit.addDecision'), () => ({ type: 'decision', project: id, text: input.value }));
+}
+// 勾掉按钮：点了直接生效，不弹框；then 在成功后执行
+function checkBtn(label, action, then) {
+  const b = el('button', { type: 'button', class: 'check', title: label, 'aria-label': label }, '✓'), msg = el('span', { class: 'err', role: 'alert' });
+  b.onclick = async () => {
+    b.disabled = true; msg.textContent = '';
+    const err = await act(action);
+    if (err) { msg.textContent = err; b.disabled = false; } else then?.();
+  };
+  return [b, msg];
+}
+const checkItem = (id, type, text) => D.served ? checkBtn(t('edit.check', { name: text }), { type, project: id, text }) : null;
 
 function countUp(node, n) {
   if (RM) return void (node.textContent = fmt(n));
@@ -294,21 +360,19 @@ mod('split', 'overview', t('split.title'), 6, () => {
 // ---------- 看板和项目详情 ----------
 const BY = { you: t('by.you'), claude: t('by.claude') };
 const EVENT = { statusChange: t('event.statusChange'), decision: t('event.decision'), milestoneDone: t('event.milestoneDone'), nextStepDone: t('event.nextStepDone'), todoDone: t('event.todoDone') };
-// 每个项目的事件按时间排好：at 都是同一格式的 ISO 本地时间，按字符串比就是按时间比；同一时刻保持文件里的顺序
-const EVENTS = {};
-for (const e of [...D.events].sort((a, b) => String(a.at ?? '') < String(b.at ?? '') ? -1 : String(a.at ?? '') > String(b.at ?? '') ? 1 : 0)) (EVENTS[e.project] ||= []).push(e);
 const eventText = e => e.type === 'statusChange' ? `${STATUS[e.from] || e.from} → ${STATUS[e.to] || e.to}` : e.text || '';
 const byTag = by => el('span', { class: 'by', 'data-by': by }, BY[by] || by);
 const stageOf = p => p.milestones.find(m => !m.done); // 当前阶段：第一个没完成的里程碑，没有里程碑时为空
-const todoList = (list, color) => el('ul', { style: 'list-style:none;padding:0' }, list.map(t => el('li', {}, el('i', { class: 'who', style: `background:${color}` }), t.text)));
+const todoList = (id, list, color) => el('ul', { style: 'list-style:none;padding:0' }, list.map(td => el('li', {}, checkItem(id, 'todoDone', td.text), el('i', { class: 'who', style: `background:${color}` }), td.text)));
 
-// 一张项目卡片，看板上只用这一个函数画卡片，编辑控件也挂在这里
+// 一张项目卡片，看板上只用这一个函数画卡片，编辑控件也挂在这里（勾掉按钮是 position: relative，整张卡片照样能点开详情）
 function projectCard(id) {
   const p = P[id], stage = stageOf(p), last = EVENTS[id]?.at(-1);
   return el('article', { class: 'pcard', 'data-id': id },
     el('a', { class: 'ptitle', href: '#project/' + encodeURIComponent(id) }, p.title),
-    p.nextStep ? el('div', {}, el('span', { class: 'sub' }, t('nextStep') + ' '), p.nextStep) : null,
-    stage ? el('div', { class: 'sub' }, t('milestone.next', { name: stage.name })) : null,
+    p.nextStep ? el('div', {}, D.served ? checkBtn(t('edit.nextStepDone'), { type: 'nextStepDone', project: id }, () => askNext(id)) : null,
+      el('span', { class: 'sub' }, t('nextStep') + ' '), p.nextStep) : null,
+    stage ? el('div', { class: 'sub' }, checkItem(id, 'milestoneDone', stage.name), t('milestone.next', { name: stage.name })) : null,
     last ? el('div', { class: 'sub' }, `${fmtDate(last.at || '')} · ${EVENT[last.type] || last.type} · ${eventText(last)}`) : null);
 }
 
@@ -331,11 +395,12 @@ function projectDetail(id) {
       el('span', {}, t('stat.commits') + ' ', el('b', {}, r.daily ? fmt(sum(r.daily)) : '—')),
       el('span', {}, t('stat.unpushed') + ' ', el('b', {}, r.ahead != null ? fmt(r.ahead) : r.repos.length ? t('noRemote') : '—')),
       el('span', {}, t('stat.dirty') + ' ', el('b', {}, r.dirty == null ? '—' : fmt(r.dirty)))),
-    D.served ? statusForm(id, p) : null,
-    p.nextStep ? [el('h4', {}, t('nextStep')), el('div', {}, p.nextStep)] : null,
-    p.milestones.length ? [el('h4', {}, t('milestones')), el('ul', {}, p.milestones.map(m => el('li', { class: m.done ? 'done' : '' }, t(m.done ? 'milestone.done' : 'milestone.open', { name: m.name }))))] : null,
-    you.length ? [el('h4', {}, t('todos.yours', { n: fmt(you.length) })), todoList(you, 'var(--s2)')] : null,
-    ai.length ? [el('h4', {}, t('todos.claude', { n: fmt(ai.length) })), todoList(ai, 'var(--s1)')] : null,
+    D.served ? [statusForm(id, p), decisionForm(id)] : null,
+    D.served ? [el('h4', {}, t('nextStep')), nextStepForm(id, p)] : p.nextStep ? [el('h4', {}, t('nextStep')), el('div', {}, p.nextStep)] : null,
+    p.milestones.length ? [el('h4', {}, t('milestones')), el('ul', {}, p.milestones.map(m => el('li', { class: m.done ? 'done' : '' },
+      m.done ? null : checkItem(id, 'milestoneDone', m.name), t(m.done ? 'milestone.done' : 'milestone.open', { name: m.name }))))] : null,
+    you.length ? [el('h4', {}, t('todos.yours', { n: fmt(you.length) })), todoList(id, you, 'var(--s2)')] : null,
+    ai.length ? [el('h4', {}, t('todos.claude', { n: fmt(ai.length) })), todoList(id, ai, 'var(--s1)')] : null,
     p.blockers.length ? el('div', { class: 'blockers' }, el('h4', {}, t('blockers')), el('ul', {}, p.blockers.map(b => el('li', {}, b)))) : null,
     el('h4', {}, t('timeline')),
     events.length ? el('ol', { class: 'timeline' }, events.map(e => el('li', {},
@@ -486,7 +551,7 @@ function mount() {
 // ---------- dock ----------
 const dock = document.getElementById('dock'), pill = document.getElementById('pill');
 function go(v, id = null) {
-  view = v; detail = id; history.replaceState(null, '', '#' + (id ? 'project/' + encodeURIComponent(id) : v));
+  view = v; detail = id; if (id !== asking) asking = null; history.replaceState(null, '', '#' + (id ? 'project/' + encodeURIComponent(id) : v));
   for (const b of dock.querySelectorAll('[data-view]')) {
     if (b.dataset.view === v) { b.setAttribute('aria-current', 'page'); pill.style.width = b.offsetWidth + 'px'; pill.style.transform = `translateX(${b.offsetLeft}px)`; }
     else b.removeAttribute('aria-current');

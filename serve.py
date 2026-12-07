@@ -6,10 +6,11 @@
   python3 serve.py --data <路径>    换一个数据文件夹
   python3 serve.py --port <端口>    换一个端口，默认 8765
 
-接口（每次请求都重新读数据文件、重新扫描仓库，所以 Claude 直接改文件也能马上看到）：
-  GET  /            看板页面，可以编辑
-  GET  /api/state   完整状态：设置、项目、事件、扫描结果，和静态网页里的数据一样
+接口（每次请求都重新读数据文件，所以 Claude 直接改文件也能马上看到）：
+  GET  /            看板页面，可以编辑；重新扫描仓库
+  GET  /api/state   完整状态：设置、项目、事件、扫描结果，和静态网页里的数据一样；重新扫描仓库
   POST /api/action  执行一个操作，请求体是 JSON；成功返回 {"state": 完整状态}，失败返回 400 和 {"error": 错误代码}
+                    扫描结果用上次的：操作只改项目和事件，不用每点一下都等几秒扫描
 """
 import argparse
 import json
@@ -29,26 +30,83 @@ class ActionError(Exception):
     """操作不合法。args[0] 是错误代码，页面按 strings.json 里的 error.<代码> 显示。"""
 
 
-def status_change(data_dir, action):
-    """改状态：{"type": "statusChange", "project": id, "status": 五种之一, "reason": 可选}。状态没变时什么也不写。"""
+def target(data_dir, action, *fields):
+    """校验操作里的项目 id 和各个字符串字段，返回 (全部项目, 项目 id, 字段值...)；字段值去掉首尾空白，缺的当成空。"""
     _, projects, _ = collect.load_data(data_dir)
-    pid, to, reason = action.get("project"), action.get("status"), action.get("reason", "")
+    pid = action.get("project")
     if not isinstance(pid, str) or pid not in projects:
         raise ActionError("unknownProject")
+    values = [action.get(f, "") for f in fields]
+    if not all(isinstance(v, str) for v in values):
+        raise ActionError("badRequest")
+    return (projects, pid, *(v.strip() for v in values))
+
+
+def save(data_dir, projects, pid, **changes):
+    collect.write_json(data_dir / collect.PROJECTS, {**projects, pid: {**projects[pid], **changes}})
+
+
+def record(data_dir, pid, type, reason="", **content):
+    """追加一条记录人是“你”的事件；原因为空就不写这个键。"""
+    event = {"project": pid, "at": collect.datetime.datetime.now().isoformat(timespec="seconds"), "by": "you", "type": type, **content}
+    collect.append_event(data_dir, {**event, "reason": reason} if reason else event)
+
+
+def status_change(data_dir, action):
+    """改状态：{"type": "statusChange", "project": id, "status": 五种之一, "reason": 可选}。状态没变时什么也不写。"""
+    projects, pid, reason = target(data_dir, action, "reason")
+    to = action.get("status")
     if to not in collect.STATUSES:
         raise ActionError("badStatus")
-    if not isinstance(reason, str):
-        raise ActionError("badRequest")
     old = projects[pid]["status"]
     if to == old:
         return
-    collect.write_json(data_dir / collect.PROJECTS, {**projects, pid: {**projects[pid], "status": to}})
-    event = {"project": pid, "at": collect.datetime.datetime.now().isoformat(timespec="seconds"), "by": "you",
-             "type": "statusChange", "from": old, "to": to}
-    collect.append_event(data_dir, {**event, "reason": reason.strip()} if reason.strip() else event)
+    save(data_dir, projects, pid, status=to)
+    record(data_dir, pid, "statusChange", reason, **{"from": old, "to": to})
 
 
-ACTIONS = {"statusChange": status_change}
+def set_next_step(data_dir, action):
+    """写或改下一步：{"type": "setNextStep", "project": id, "text": 新的下一步，可以为空}。只改文字，不产生事件。"""
+    projects, pid, text = target(data_dir, action, "text")
+    save(data_dir, projects, pid, nextStep=text)
+
+
+def next_step_done(data_dir, action):
+    """完成下一步：{"type": "nextStepDone", "project": id, "reason": 可选}。记一条事件，下一步清空，页面接着问新的下一步。"""
+    projects, pid, reason = target(data_dir, action, "reason")
+    done = projects[pid]["nextStep"].strip()
+    if not done:
+        raise ActionError("noNextStep")
+    save(data_dir, projects, pid, nextStep="")
+    record(data_dir, pid, "nextStepDone", reason, text=done)
+
+
+def check_off(field, key, event_type):
+    """勾掉一项：{"type": ..., "project": id, "text": 这一项的文字, "reason": 可选}。
+    按文字认第一个没完成的那项，不按序号：Claude 同时增删了条目，序号会错位。"""
+    def act(data_dir, action):
+        projects, pid, text, reason = target(data_dir, action, "text", "reason")
+        items = projects[pid][field]
+        i = next((i for i, it in enumerate(items) if not it.get("done") and str(it.get(key, "")).strip() == text), None)
+        if not text or i is None:
+            raise ActionError("unknownItem")
+        save(data_dir, projects, pid, **{field: [*items[:i], {**items[i], "done": True}, *items[i + 1:]]})
+        record(data_dir, pid, event_type, reason, text=text)
+    return act
+
+
+def decision(data_dir, action):
+    """记一条决定：{"type": "decision", "project": id, "text": 决定, "reason": 可选}。只追加事件，项目不变。"""
+    _, pid, text, reason = target(data_dir, action, "text", "reason")
+    if not text:
+        raise ActionError("emptyText")
+    record(data_dir, pid, "decision", reason, text=text)
+
+
+ACTIONS = {
+    "statusChange": status_change, "setNextStep": set_next_step, "nextStepDone": next_step_done, "decision": decision,
+    "todoDone": check_off("todos", "text", "todoDone"), "milestoneDone": check_off("milestones", "name", "milestoneDone"),
+}
 LOCK = threading.Lock()  # 同一个服务里的写入一个一个来；和 Claude 同时写时按“后写的覆盖先写的”
 
 
@@ -76,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path not in ("/api/state", "/"):
             return self.send(404, {"error": "notFound"})
         try:
-            state = collect.load_state(self.server.data_dir, self.server.imported)
+            state = self.server.state(rescan=True)
         except Exception as e:  # 数据文件坏了（比如手改出错）：和 do_POST 一样告诉页面，服务继续跑
             self.log_error("读取数据失败：%r", e)
             if self.path == "/api/state":
@@ -104,7 +162,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ActionError("badRequest")
             with LOCK:
                 ACTIONS[action["type"]](self.server.data_dir, action)
-                state = collect.load_state(self.server.data_dir, self.server.imported)
+                state = self.server.state(rescan=False)
                 collect.write_atomic(self.server.data_dir / "index.html", collect.render(state))  # 双击打开的静态网页也是最新的
         except ActionError as e:
             return self.send(400, {"error": e.args[0]})
@@ -116,6 +174,13 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"  # Windows 上 SO_REUSEADDR 会让两个进程绑同一个端口，端口被占时就该报错
+    repos = None  # 上次扫描仓库的结果
+
+    def state(self, rescan):
+        """完整状态。rescan=False 时用上次的扫描结果（还没扫过就扫一次）；改扫描的文件夹或账号的操作要传 True。"""
+        if rescan or self.repos is None:
+            self.repos = collect.scan_roots(collect.load_data(self.data_dir)[0]["roots"])
+        return collect.load_state(self.data_dir, self.imported, self.repos)
 
 
 def make_server(data_dir, port=PORT, imported=False):
