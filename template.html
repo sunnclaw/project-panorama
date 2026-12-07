@@ -70,6 +70,14 @@ svg text { fill: var(--text-2); font-size: 11px; }
 .ring text { fill: var(--text); font-size: 15px; font-weight: 700; }
 .tag { display: inline-block; font-size: 12px; padding: 1px 10px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); margin-top: 4px; }
 .tag.paused { background: var(--line); color: var(--text-2); }
+.edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 12px; }
+.edit select, .edit input, .edit button { font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
+.edit input { flex: 1; min-width: 8em; }
+.edit button { cursor: pointer; background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.edit button:disabled { opacity: .5; cursor: default; }
+.edit :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.edit .err { flex-basis: 100%; color: var(--warn); font-size: 13px; }
+.edit .err:empty { display: none; }
 ul { margin: 0; padding-left: 18px; }
 li { margin: 3px 0; }
 .blockers { background: var(--warn-soft); border-radius: 10px; padding: 10px 14px; margin-top: 14px; }
@@ -135,7 +143,7 @@ ol.timeline time { color: var(--text-2); font-size: 13px; margin-right: 8px; fon
 <body>
 <main>
   <h1></h1>
-  <div class="sub"><span id="stamp"></span><span id="saved"></span></div>
+  <div class="sub"><span id="stamp"></span><span id="mode"></span><span id="saved"></span></div>
   <div id="grid"></div>
 </main>
 <nav id="dock"><div id="pill"></div></nav>
@@ -185,6 +193,30 @@ const mine = t => t.who === 'you';
 const STATUS = { idea: t('status.idea'), active: t('status.active'), paused: t('status.paused'), done: t('status.done'), dropped: t('status.dropped') };
 document.getElementById('stamp').textContent = t('stamp', { generated: fmtDate(D.generated, { dateStyle: 'medium', timeStyle: 'short' }), updated: fmtDate(D.updated) });
 if (D.imported) document.getElementById('saved').textContent = t('imported');
+// serve.py 提供的页面带 served；双击打开的静态网页没有，只读、不显示编辑入口
+document.getElementById('mode').textContent = t(D.served ? 'mode.editable' : 'mode.readonly');
+const ERRORS = { unknownProject: t('error.unknownProject'), badStatus: t('error.badStatus'), badRequest: t('error.badRequest'), dataError: t('error.dataError') };
+// 发一个操作给本地服务；成功返回 null，失败返回给用户看的错误文字
+async function act(action) {
+  try {
+    const r = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action) });
+    if (r.ok) return null;
+    const b = await r.json().catch(() => ({}));
+    return (ERRORS[b.error] || ERRORS.dataError) + (b.detail ? ` (${b.detail})` : '');
+  } catch { return t('error.network'); }
+}
+function statusForm(id, p) {
+  const sel = el('select', { 'aria-label': t('edit.status') }, Object.entries(STATUS).map(([s, label]) => el('option', s === p.status ? { value: s, selected: '' } : { value: s }, label)));
+  const reason = el('input', { type: 'text', placeholder: t('edit.reason'), 'aria-label': t('edit.reason') });
+  const btn = el('button', { type: 'submit' }, t('edit.save')), msg = el('span', { class: 'err', role: 'alert' });
+  const form = el('form', { class: 'edit' }, sel, reason, btn, msg);
+  form.onsubmit = async e => {
+    e.preventDefault(); btn.disabled = true; msg.textContent = '';
+    const err = await act({ type: 'statusChange', project: id, status: sel.value, reason: reason.value });
+    if (err) { msg.textContent = err; btn.disabled = false; } else location.reload(); // shortcut: 整页重新加载拿最新数据，看板页（工单 05）再改成局部刷新
+  };
+  return form;
+}
 
 function countUp(node, n) {
   if (RM) return void (node.textContent = fmt(n));
@@ -289,6 +321,7 @@ function projectDetail(id) {
     el('h2', {}, p.title),
     p.tagline ? el('div', { class: 'sub' }, p.tagline) : null,
     el('span', { class: 'tag' + (p.status === 'active' ? '' : ' paused') }, STATUS[p.status]),
+    D.served ? statusForm(id, p) : null,
     p.nextStep ? [el('h4', {}, t('nextStep')), el('div', {}, p.nextStep)] : null,
     p.milestones.length ? [el('h4', {}, t('milestones')), el('ul', {}, p.milestones.map(m => el('li', { class: m.done ? 'done' : '' }, t(m.done ? 'milestone.done' : 'milestone.open', { name: m.name }))))] : null,
     you.length ? [el('h4', {}, t('todos.yours', { n: fmt(you.length) })), todoList(you, 'var(--s2)')] : null,
