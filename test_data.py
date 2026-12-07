@@ -39,6 +39,27 @@ class DataFolderTest(unittest.TestCase):
             f.write("{写了一半\n")  # 坏行跳过，不影响其他事件
         self.assertEqual(collect.load_data(self.data)[2], [event])
 
+    def test_event_line_not_utf8_is_skipped(self):
+        collect.init_data(self.data, self.legacy)
+        event = {"project": "moss", "text": "中"}
+        with open(self.data / "events.jsonl", "wb") as f:
+            f.write('{"project":"x","text":"中"}\n'.encode("gbk"))  # PowerShell 5.1 Add-Content 默认按 GBK 写
+            f.write((json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8"))
+        self.assertEqual(collect.load_data(self.data)[2], [event])
+
+    def test_event_file_with_bom_keeps_first_event(self):
+        collect.init_data(self.data, self.legacy)
+        event = {"project": "moss", "text": "先做移动端"}
+        (self.data / "events.jsonl").write_text(json.dumps(event, ensure_ascii=False) + "\n", encoding="utf-8-sig")
+        self.assertEqual(collect.load_data(self.data)[2], [event])
+
+    def test_write_atomic_does_not_share_a_fixed_temp_name(self):
+        target = self.tmp / "projects.json"
+        (self.tmp / "projects.json.tmp").mkdir()  # 另一个写入者占着固定的临时名
+        collect.write_atomic(target, "{}\n")
+        self.assertEqual(target.read_text(encoding="utf-8"), "{}\n")
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["projects.json", "projects.json.tmp"])
+
     def write_legacy(self):
         root = self.tmp / "code"
         subprocess.run(["git", "init", "-q", str(root / "tide-notes")], check=True)

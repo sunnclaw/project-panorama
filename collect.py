@@ -16,6 +16,7 @@ import random
 import re
 import subprocess
 import sys
+import tempfile
 
 HERE = pathlib.Path(__file__).parent
 DAYS = 30
@@ -66,10 +67,14 @@ DEFAULT_PROJECT = {"tagline": "", "status": "idea", "nextStep": "", "paths": [],
 
 def write_atomic(path, text):
     """先写临时文件再改名，中途断掉也不会留下写了一半的文件。"""
-    tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f:  # 各系统都用 \n，文件一样
-        f.write(text)
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")  # 每次一个新名字，同时写的进程不共用临时文件
+    try:
+        with open(fd, "w", encoding="utf-8", newline="\n") as f:  # 各系统都用 \n，文件一样
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
 
 
 def write_json(path, obj):
@@ -124,13 +129,13 @@ def load_data(data_dir):
         if projects[pid]["status"] not in STATUSES:
             raise ValueError(f"{PROJECTS}：项目 {pid} 的 status 是 {p['status']!r}，只能是 {' / '.join(STATUSES)}")
     events = []
-    for n, line in enumerate((data_dir / EVENTS).read_text(encoding="utf-8").splitlines(), 1):
+    for n, line in enumerate((data_dir / EVENTS).read_bytes().splitlines(), 1):  # 逐行解码：手写追加的某行不是 UTF-8 也只跳过这一行
         if not line.strip():
             continue
         try:
-            events.append(json.loads(line))
+            events.append(json.loads(line.decode("utf-8-sig")))  # -sig 去掉开头的 BOM；UnicodeDecodeError 也是 ValueError
         except ValueError:
-            print(f"{EVENTS} 第 {n} 行不是合法的 JSON，已跳过：{line[:80]}", file=sys.stderr)
+            print(f"{EVENTS} 第 {n} 行不是合法的 UTF-8 JSON，已跳过：{line[:80].decode('utf-8', 'replace')}", file=sys.stderr)
     return settings, projects, events
 
 
