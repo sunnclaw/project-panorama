@@ -135,6 +135,11 @@ def import_notes(notes, repos):
 def load_data(data_dir):
     """读回 (设置, 项目, 事件)。缺的字段用默认值补；事件里解析不了的行跳过并提示。"""
     settings = {**DEFAULT_SETTINGS, **json.loads((data_dir / SETTINGS).read_text(encoding="utf-8"))}
+    for key in ("activeLimit", "stalledDays"):
+        if type(settings[key]) is not int or settings[key] < 0:  # type() 而不是 isinstance：true/false 不算数字
+            raise ValueError(f"{SETTINGS}：{key} 是 {settings[key]!r}，必须是不小于 0 的整数")
+    if settings["stalledDays"] > 36500:  # 太大时 today - timedelta 会越过公元 1 年，derive() 崩
+        raise ValueError(f"{SETTINGS}：stalledDays 是 {settings['stalledDays']!r}，不能超过 36500（100 年）")
     projects = {}
     for pid, p in json.loads((data_dir / PROJECTS).read_text(encoding="utf-8")).items():
         projects[pid] = {"title": pid, **DEFAULT_PROJECT, **p}
@@ -143,14 +148,21 @@ def load_data(data_dir):
         paths = projects[pid]["paths"]
         if not isinstance(paths, list) or not all(isinstance(x, str) for x in paths):
             raise ValueError(f"{PROJECTS}：项目 {pid} 的 paths 是 {paths!r}，必须是路径字符串的列表，如 [\"D:/Dev/x\"]")
+        if projects[pid]["nextStep"] is None:  # 手改或 Claude 写成 null：当作没有下一步
+            projects[pid]["nextStep"] = ""
+        if not isinstance(projects[pid]["nextStep"], str):
+            raise ValueError(f"{PROJECTS}：项目 {pid} 的 nextStep 是 {p['nextStep']!r}，必须是字符串，没有就写 \"\"")
     events = []
     for n, line in enumerate((data_dir / EVENTS).read_bytes().splitlines(), 1):  # 逐行解码：手写追加的某行不是 UTF-8 也只跳过这一行
         if not line.strip():
             continue
         try:
-            events.append(json.loads(line.decode("utf-8-sig")))  # -sig 去掉开头的 BOM；UnicodeDecodeError 也是 ValueError
+            event = json.loads(line.decode("utf-8-sig"))  # -sig 去掉开头的 BOM；UnicodeDecodeError 也是 ValueError
+            if not isinstance(event, dict) or not isinstance(event.get("project"), str):  # [1,2]、"x"、123 也是合法 JSON，但不是事件；project 是列表会让 derive() 崩
+                raise ValueError
+            events.append(event)
         except ValueError:
-            print(f"{EVENTS} 第 {n} 行不是合法的 UTF-8 JSON，已跳过：{line[:80].decode('utf-8', 'replace')}", file=sys.stderr)
+            print(f"{EVENTS} 第 {n} 行不是合法的 UTF-8 JSON 事件（要有字符串 project），已跳过：{line[:80].decode('utf-8', 'replace')}", file=sys.stderr)
     return settings, projects, events
 
 
@@ -283,6 +295,37 @@ def fake_repos(notes):
     return repos
 
 
+def derive(settings, projects, events, stats, today):
+    """派生规则（页面只显示，不再自己算）：每个项目的当前阶段、最近一条事件、停滞、超出上限。"""
+    cutoff = (today - datetime.timedelta(settings["stalledDays"])).isoformat()
+    latest = {}
+    for e in events:  # 同一时刻的取文件里靠后的一条；at 都是 ISO 本地时间，按字符串比就是按时间比
+        if str(e.get("at") or "") >= str(latest.get(e.get("project"), {}).get("at") or ""):
+            latest[e.get("project")] = e
+    active = [pid for pid, p in projects.items() if p["status"] == "active"]
+    over = len(active) > settings["activeLimit"]
+    derived, review = {}, []
+    for pid, p in projects.items():
+        last_event = str(latest.get(pid, {}).get("at") or "")[:10]
+        is_active = p["status"] == "active"
+        derived[pid] = {
+            "stage": next((m["name"] for m in p["milestones"] if not m.get("done")), None),
+            "latestEvent": latest.get(pid),
+            # 最后活动（提交，或普通文件夹的修改日期）和最近一条事件都早于期限才算停滞；两样都没有也算
+            "stalled": is_active and not any(d and d >= cutoff for d in (stats[pid]["last"], last_event)),
+            "overLimit": is_active and over,
+        }
+        flags = {"stalled": derived[pid]["stalled"], "noNextStep": is_active and not p["nextStep"].strip(), "overLimit": derived[pid]["overLimit"]}
+        if any(flags.values()):
+            review.append({"project": pid, "reasons": [k for k, v in flags.items() if v]})
+    return {
+        "derived": derived,
+        "needsReview": review,
+        "doNow": [{"project": pid, "nextStep": projects[pid]["nextStep"]} for pid in active if projects[pid]["nextStep"].strip()],
+        "activeCount": len(active),
+    }
+
+
 def build(settings, projects, events, repos, updated, imported=False):
     """把设置、项目、事件和扫描结果合成页面数据（也是本地服务返回的完整状态）。"""
     today = datetime.date.today()
@@ -295,6 +338,7 @@ def build(settings, projects, events, repos, updated, imported=False):
         "imported": imported,
         "days": [(today - datetime.timedelta(d)).isoformat() for d in range(DAYS - 1, -1, -1)],
         **groups,  # projectStats / repos / unassigned / others
+        **derive(settings, projects, events, groups["projectStats"], today),
         "settings": settings,
         "projects": projects,
         "events": events,

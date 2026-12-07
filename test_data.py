@@ -53,6 +53,32 @@ class DataFolderTest(unittest.TestCase):
         (self.data / "events.jsonl").write_text(json.dumps(event, ensure_ascii=False) + "\n", encoding="utf-8-sig")
         self.assertEqual(collect.load_data(self.data)[2], [event])
 
+    def test_event_line_that_is_not_an_object_is_skipped(self):
+        collect.init_data(self.data, self.legacy)
+        event = {"project": "moss", "text": "先做移动端"}
+        (self.data / "events.jsonl").write_text('[1,2]\n"x"\n123\n' + json.dumps(event, ensure_ascii=False) + "\n", encoding="utf-8")
+        self.assertEqual(collect.load_data(self.data)[2], [event])
+
+    def test_event_whose_project_is_not_a_string_is_skipped(self):
+        collect.init_data(self.data, self.legacy)
+        event = {"project": "moss", "text": "先做移动端"}
+        bad = '{"project": ["a"], "at": "2026-12-01T00:00:00"}\n{"project": {"x": 1}}\n{"project": 1}\n{"text": "no project"}\n'
+        (self.data / "events.jsonl").write_text(bad + json.dumps(event, ensure_ascii=False) + "\n", encoding="utf-8")
+        self.assertEqual(collect.load_data(self.data)[2], [event])
+
+    def test_next_step_null_counts_as_empty(self):
+        collect.init_data(self.data, self.legacy)
+        (self.data / "projects.json").write_text(json.dumps({"a": {"status": "active", "nextStep": None}}), encoding="utf-8")
+        self.assertEqual(collect.load_data(self.data)[1]["a"]["nextStep"], "")
+
+    def test_next_step_not_a_string_is_rejected(self):
+        collect.init_data(self.data, self.legacy)
+        for bad in (1, ["x"], {"text": "x"}):
+            with self.subTest(nextStep=bad):
+                (self.data / "projects.json").write_text(json.dumps({"a": {"nextStep": bad}}), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "nextStep"):
+                    collect.load_data(self.data)
+
     def test_paths_not_a_list_of_strings_is_rejected(self):
         collect.init_data(self.data, self.legacy)
         for bad in ("D:/Dev/x", None, [1]):  # 字符串会被逐字符当路径，"/" 会走遍整个盘
@@ -60,6 +86,21 @@ class DataFolderTest(unittest.TestCase):
                 (self.data / "projects.json").write_text(json.dumps({"b": {"paths": bad}}), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "paths"):
                     collect.load_data(self.data)
+
+    def test_limit_and_stalled_days_must_be_non_negative_integers(self):
+        collect.init_data(self.data, self.legacy)
+        for key in ("activeLimit", "stalledDays"):
+            for bad in ("14", None, -1, True, 2.5):
+                with self.subTest(key=key, value=bad):
+                    (self.data / "settings.json").write_text(json.dumps({key: bad}), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, key):
+                        collect.load_data(self.data)
+
+    def test_stalled_days_too_large_is_rejected(self):
+        collect.init_data(self.data, self.legacy)
+        (self.data / "settings.json").write_text(json.dumps({"stalledDays": 800000}), encoding="utf-8")  # 再往前就越过公元 1 年
+        with self.assertRaisesRegex(ValueError, "stalledDays"):
+            collect.load_data(self.data)
 
     def test_write_atomic_does_not_share_a_fixed_temp_name(self):
         target = self.tmp / "projects.json"

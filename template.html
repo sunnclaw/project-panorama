@@ -54,7 +54,7 @@ h4 { font-size: 13px; margin: 18px 0 6px; color: var(--text-2); font-weight: 600
 
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px 20px; }
 .kpi b { display: block; font-size: 32px; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.kpi span { color: var(--text-2); font-size: 13px; }
+.kpi > span { color: var(--text-2); font-size: 13px; }
 ol.focus { margin: 0; padding: 0; list-style: none; counter-reset: n; }
 ol.focus li { counter-increment: n; padding: 7px 0 7px 36px; position: relative; }
 ol.focus li::before { content: counter(n); position: absolute; left: 0; top: 7px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 13px; text-align: center; line-height: 24px; }
@@ -70,6 +70,14 @@ svg text { fill: var(--text-2); font-size: 11px; }
 .ring text { fill: var(--text); font-size: 15px; font-weight: 700; }
 .tag { display: inline-block; font-size: 12px; padding: 1px 10px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); margin-top: 4px; }
 .tag.paused { background: var(--line); color: var(--text-2); }
+/* 停滞、超出上限、没有下一步的标记，看板卡片和“需要回顾”共用 */
+.flag { display: inline-block; font-size: 12px; padding: 0 8px; border-radius: 99px; background: var(--warn-soft); color: var(--warn); margin: 4px 4px 0 0; }
+.review { list-style: none; padding: 0; }
+.review li { padding: 4px 0; }
+.review a { color: var(--text); font-weight: 600; text-decoration: none; margin-right: 4px; }
+.review a:hover { color: var(--accent); }
+.pcard.warn { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }
+.kpi b.warn { color: var(--warn); }
 .edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 12px; }
 .edit select, .edit input, .edit button { font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
 .edit input { flex: 1; min-width: 8em; }
@@ -302,13 +310,30 @@ function ring(done, total) {
 const MODS = {};
 const mod = (id, view, title, w, render) => MODS[id] = { id, view, title, w, render };
 
+// 停滞、超出上限、需要回顾、现在最该做的、当前阶段、最近一条事件都由 collect.py 算好（D.derived 等），页面只显示
+const FLAG = { stalled: t('flag.stalled'), noNextStep: t('flag.noNextStep'), overLimit: t('flag.overLimit') };
+const flag = reason => el('span', { class: 'flag' }, FLAG[reason]);
+const projectLink = id => el('a', { href: '#project/' + encodeURIComponent(id) }, P[id].title);
+
 mod('kpi', 'overview', t('kpi.title'), 12, () => el('div', { class: 'kpis' }, [
-  [tracked.filter(r => P[r.name].status === 'active').length, t('kpi.active')],
+  [D.activeCount, t('kpi.active'), D.settings.activeLimit],
   [todos.filter(mine).length, t('kpi.yours')],
   [todos.length - todos.filter(mine).length, t('kpi.claude')],
   [sum(D.repos.map(r => r.ahead || 0)), t('kpi.unpushed')],
   [sum(D.repos.map(r => r.dirty)), t('kpi.dirty')],
-].map(([n, label]) => { const b = el('b', {}, '0'); countUp(b, n); return el('div', { class: 'kpi' }, b, el('span', {}, label)); })));
+].map(([n, label, limit]) => {
+  const num = el('span', {}, '0'), b = el('b', limit != null && n > limit ? { class: 'warn' } : {}, num, limit != null ? ` / ${fmt(limit)}` : null);
+  countUp(num, n); return el('div', { class: 'kpi' }, b, el('span', {}, label));
+})));
+
+// 常驻：停滞的、进行中但没有下一步的、超出进行中上限时全部进行中的
+mod('review', 'overview', t('review.title'), 6, () => D.needsReview.length
+  ? el('ul', { class: 'review' }, D.needsReview.map(r => el('li', {}, projectLink(r.project), ' ', r.reasons.map(flag))))
+  : el('div', { class: 'sub' }, t('review.empty')));
+
+mod('focus', 'overview', t('focus.title'), 6, () => D.doNow.length
+  ? el('ol', { class: 'focus' }, D.doNow.map(f => el('li', {}, f.nextStep, el('div', { class: 'sub' }, P[f.project].title))))
+  : el('div', { class: 'sub' }, t('focus.empty')));
 
 mod('activity', 'overview', t('activity.title'), 7, () => {
   // 按项目分组：前 3 个项目各一种颜色，其余项目合一组，未归属的仓库合一组
@@ -341,8 +366,8 @@ mod('activity', 'overview', t('activity.title'), 7, () => {
 });
 
 mod('progress', 'overview', t('progress.title'), 6, () => tracked.filter(r => P[r.name].milestones.length).map(r => {
-  const p = P[r.name], done = p.milestones.filter(m => m.done).length, next = p.milestones.find(m => !m.done);
-  return el('div', { class: 'prog' }, ring(done, p.milestones.length), el('div', {}, el('b', {}, p.title), el('div', { class: 'sub' }, next ? t('milestone.next', { name: next.name }) : t('milestone.allDone'))));
+  const p = P[r.name], done = p.milestones.filter(m => m.done).length, next = D.derived[r.name].stage;
+  return el('div', { class: 'prog' }, ring(done, p.milestones.length), el('div', {}, el('b', {}, p.title), el('div', { class: 'sub' }, next ? t('milestone.next', { name: next }) : t('milestone.allDone'))));
 }));
 
 mod('split', 'overview', t('split.title'), 6, () => {
@@ -362,17 +387,17 @@ const BY = { you: t('by.you'), claude: t('by.claude') };
 const EVENT = { statusChange: t('event.statusChange'), decision: t('event.decision'), milestoneDone: t('event.milestoneDone'), nextStepDone: t('event.nextStepDone'), todoDone: t('event.todoDone') };
 const eventText = e => e.type === 'statusChange' ? `${STATUS[e.from] || e.from} → ${STATUS[e.to] || e.to}` : e.text || '';
 const byTag = by => el('span', { class: 'by', 'data-by': by }, BY[by] || by);
-const stageOf = p => p.milestones.find(m => !m.done); // 当前阶段：第一个没完成的里程碑，没有里程碑时为空
 const todoList = (id, list, color) => el('ul', { style: 'list-style:none;padding:0' }, list.map(td => el('li', {}, checkItem(id, 'todoDone', td.text), el('i', { class: 'who', style: `background:${color}` }), td.text)));
 
 // 一张项目卡片，看板上只用这一个函数画卡片，编辑控件也挂在这里（勾掉按钮是 position: relative，整张卡片照样能点开详情）
 function projectCard(id) {
-  const p = P[id], stage = stageOf(p), last = EVENTS[id]?.at(-1);
-  return el('article', { class: 'pcard', 'data-id': id },
+  const p = P[id], { stage, latestEvent: last, stalled, overLimit } = D.derived[id];
+  return el('article', { class: 'pcard' + (stalled || overLimit ? ' warn' : ''), 'data-id': id },
     el('a', { class: 'ptitle', href: '#project/' + encodeURIComponent(id) }, p.title),
+    stalled ? flag('stalled') : null, overLimit ? flag('overLimit') : null,
     p.nextStep ? el('div', {}, D.served ? checkBtn(t('edit.nextStepDone'), { type: 'nextStepDone', project: id }, () => askNext(id)) : null,
       el('span', { class: 'sub' }, t('nextStep') + ' '), p.nextStep) : null,
-    stage ? el('div', { class: 'sub' }, checkItem(id, 'milestoneDone', stage.name), t('milestone.next', { name: stage.name })) : null,
+    stage ? el('div', { class: 'sub' }, checkItem(id, 'milestoneDone', stage), t('milestone.next', { name: stage })) : null,
     last ? el('div', { class: 'sub' }, `${fmtDate(last.at || '')} · ${EVENT[last.type] || last.type} · ${eventText(last)}`) : null);
 }
 
