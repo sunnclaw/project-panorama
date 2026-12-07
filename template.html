@@ -66,7 +66,6 @@ svg text { fill: var(--text-2); font-size: 11px; }
 .growX { transform-origin: left; animation: growX .7s var(--ease) backwards; animation-delay: calc(var(--d) * 40ms + 150ms); }
 @keyframes growY { from { transform: scaleY(0); } }
 @keyframes growX { from { transform: scaleX(0); } }
-.phead { display: flex; gap: 18px; align-items: center; }
 .ring { width: 84px; flex: none; }
 .ring text { fill: var(--text); font-size: 15px; font-weight: 700; }
 .tag { display: inline-block; font-size: 12px; padding: 1px 10px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); margin-top: 4px; }
@@ -79,11 +78,6 @@ svg text { fill: var(--text-2); font-size: 11px; }
 .edit :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .edit .err { flex-basis: 100%; color: var(--warn); font-size: 13px; }
 .edit .err:empty { display: none; }
-.steps { display: flex; gap: 3px; margin: 16px 0 6px; }
-.steps i { flex: 1; height: 8px; border-radius: 4px; background: var(--line); }
-.steps i.done { background: var(--accent); }
-.stats { display: flex; gap: 6px 20px; font-size: 13px; color: var(--text-2); flex-wrap: wrap; }
-.stats b { color: var(--text); font-variant-numeric: tabular-nums; }
 ul { margin: 0; padding-left: 18px; }
 li { margin: 3px 0; }
 .blockers { background: var(--warn-soft); border-radius: 10px; padding: 10px 14px; margin-top: 14px; }
@@ -103,6 +97,29 @@ th, td:not(:first-child) { white-space: nowrap; }
 tr { transition: background .2s; }
 tr:hover td { background: color-mix(in srgb, var(--accent-soft) 50%, transparent); }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+/* 看板：五列，每列是一个 <details>，“完成”“放弃”默认收起只显示数量 */
+.board { display: flex; gap: 12px; align-items: flex-start; overflow-x: auto; }
+.col { flex: 1 1 0; min-width: 190px; background: var(--bg); border-radius: 12px; padding: 8px; }
+.col:not([open]) { flex: none; min-width: 0; }
+.col summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 2px 4px; white-space: nowrap; }
+.col summary .n { color: var(--text-2); font-weight: 400; margin-left: 6px; font-variant-numeric: tabular-nums; }
+.pcard { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 8px; font-size: 13px; transition: border-color .2s, box-shadow .2s; }
+.pcard:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow: var(--shadow); }
+.ptitle { display: block; font-weight: 600; font-size: 14px; color: var(--text); text-decoration: none; }
+/* 整张卡片都能点开详情；以后放进卡片的控件要 position: relative 才点得到 */
+.ptitle::after { content: ""; position: absolute; inset: 0; border-radius: 10px; }
+.ptitle:focus-visible { outline: none; }
+.ptitle:focus-visible::after { outline: 2px solid var(--accent); }
+.detail { grid-column: 1 / -1; padding: 20px 24px; box-shadow: var(--shadow); }
+.detail h2 { margin: 6px 0 2px; font-size: 22px; }
+.detail a { color: var(--accent); text-decoration: none; }
+.detail li.done { color: var(--text-2); }
+ol.timeline { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--line); }
+ol.timeline li { margin: 0 0 12px; }
+ol.timeline time { color: var(--text-2); font-size: 13px; margin-right: 8px; font-variant-numeric: tabular-nums; }
+.by { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 0 8px; border-radius: 99px; margin-right: 8px; border: 1px solid var(--line); }
+.by::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--s2); }
+.by[data-by=claude]::before { background: var(--s1); }
 #tip { position: fixed; pointer-events: none; background: var(--text); color: var(--bg); font-size: 12px; padding: 6px 10px; border-radius: 8px; white-space: pre; opacity: 0; transition: opacity .15s; z-index: 9; }
 .hit { fill: transparent; transition: fill .15s; }
 .hit:hover { fill: color-mix(in srgb, var(--line) 50%, transparent); }
@@ -270,25 +287,53 @@ mod('split', 'overview', t('split.title'), 6, () => {
     }))];
 });
 
+// ---------- 看板和项目详情 ----------
+const BY = { you: t('by.you'), claude: t('by.claude') };
+const EVENT = { statusChange: t('event.statusChange'), decision: t('event.decision'), milestoneDone: t('event.milestoneDone'), nextStepDone: t('event.nextStepDone'), todoDone: t('event.todoDone') };
+// 每个项目的事件按时间排好：at 都是同一格式的 ISO 本地时间，按字符串比就是按时间比；同一时刻保持文件里的顺序
+const EVENTS = {};
+for (const e of [...D.events].sort((a, b) => String(a.at ?? '') < String(b.at ?? '') ? -1 : String(a.at ?? '') > String(b.at ?? '') ? 1 : 0)) (EVENTS[e.project] ||= []).push(e);
+const eventText = e => e.type === 'statusChange' ? `${STATUS[e.from] || e.from} → ${STATUS[e.to] || e.to}` : e.text || '';
+const byTag = by => el('span', { class: 'by', 'data-by': by }, BY[by] || by);
+const stageOf = p => p.milestones.find(m => !m.done); // 当前阶段：第一个没完成的里程碑，没有里程碑时为空
 const todoList = (list, color) => el('ul', { style: 'list-style:none;padding:0' }, list.map(t => el('li', {}, el('i', { class: 'who', style: `background:${color}` }), t.text)));
-tracked.forEach(r => mod('p:' + r.name, 'projects', title(r), 6, () => {
-  const p = P[r.name], done = p.milestones.filter(m => m.done).length, next = p.milestones.find(m => !m.done);
-  const you = p.todos.filter(mine), ai = p.todos.filter(t => !mine(t));
-  const steps = el('div', { class: 'steps' }, p.milestones.map(m => { const i = el('i', { class: m.done ? 'done' : '' }); hover(i, t(m.done ? 'milestone.done' : 'milestone.open', { name: m.name })); return i; }));
-  return [
-    el('div', { class: 'phead' }, p.milestones.length ? ring(done, p.milestones.length) : null,
-      el('div', {}, el('div', { class: 'sub' }, p.tagline), el('span', { class: 'tag' + (p.status === 'active' ? '' : ' paused') }, STATUS[p.status]))),
-    D.served ? statusForm(r.name, p) : null,
-    p.milestones.length ? [steps, el('div', { class: 'sub' }, next ? t('milestone.next', { name: next.name }) : t('milestone.allDone'))] : null,
-    el('div', { class: 'stats', style: 'margin-top:14px' },
-      el('span', {}, t('stat.last') + ' ', el('b', {}, ago(r.last))),
-      el('span', {}, t('stat.commits') + ' ', el('b', {}, fmt(sum(r.daily)))),
-      el('span', {}, t('stat.unpushed') + ' ', el('b', {}, r.ahead == null ? t('noRemote') : fmt(r.ahead))),
-      el('span', {}, t('stat.dirty') + ' ', el('b', {}, fmt(r.dirty)))),
-    p.blockers.length ? el('div', { class: 'blockers' }, el('h4', {}, t('blockers')), el('ul', {}, p.blockers.map(b => el('li', {}, b)))) : null,
+
+// 一张项目卡片，看板上只用这一个函数画卡片，编辑控件也挂在这里
+function projectCard(id) {
+  const p = P[id], stage = stageOf(p), last = EVENTS[id]?.at(-1);
+  return el('article', { class: 'pcard', 'data-id': id },
+    el('a', { class: 'ptitle', href: '#project/' + encodeURIComponent(id) }, p.title),
+    p.nextStep ? el('div', {}, el('span', { class: 'sub' }, t('nextStep') + ' '), p.nextStep) : null,
+    stage ? el('div', { class: 'sub' }, t('milestone.next', { name: stage.name })) : null,
+    last ? el('div', { class: 'sub' }, `${fmtDate(last.at || '')} · ${EVENT[last.type] || last.type} · ${eventText(last)}`) : null);
+}
+
+mod('board', 'projects', t('board.title'), 12, () => el('div', { class: 'board' }, Object.keys(STATUS).map(s => {
+  const ids = Object.keys(P).filter(id => P[id].status === s);
+  return el('details', { class: 'col', ...(s === 'done' || s === 'dropped' ? {} : { open: '' }) },
+    el('summary', {}, STATUS[s], el('span', { class: 'n' }, fmt(ids.length))), ids.map(projectCard));
+})));
+
+function projectDetail(id) {
+  const p = P[id], you = p.todos.filter(mine), ai = p.todos.filter(td => !mine(td)), events = EVENTS[id] || [];
+  return el('section', { class: 'card detail' },
+    el('a', { href: '#projects' }, '← ' + t('detail.back')),
+    el('h2', {}, p.title),
+    p.tagline ? el('div', { class: 'sub' }, p.tagline) : null,
+    el('span', { class: 'tag' + (p.status === 'active' ? '' : ' paused') }, STATUS[p.status]),
+    D.served ? statusForm(id, p) : null,
+    p.nextStep ? [el('h4', {}, t('nextStep')), el('div', {}, p.nextStep)] : null,
+    p.milestones.length ? [el('h4', {}, t('milestones')), el('ul', {}, p.milestones.map(m => el('li', { class: m.done ? 'done' : '' }, t(m.done ? 'milestone.done' : 'milestone.open', { name: m.name }))))] : null,
     you.length ? [el('h4', {}, t('todos.yours', { n: fmt(you.length) })), todoList(you, 'var(--s2)')] : null,
-    ai.length ? [el('h4', {}, t('todos.claude', { n: fmt(ai.length) })), todoList(ai, 'var(--s1)')] : null];
-}));
+    ai.length ? [el('h4', {}, t('todos.claude', { n: fmt(ai.length) })), todoList(ai, 'var(--s1)')] : null,
+    p.blockers.length ? el('div', { class: 'blockers' }, el('h4', {}, t('blockers')), el('ul', {}, p.blockers.map(b => el('li', {}, b)))) : null,
+    el('h4', {}, t('timeline')),
+    events.length ? el('ol', { class: 'timeline' }, events.map(e => el('li', {},
+      el('time', { datetime: e.at || '' }, fmtDate(e.at || '', { dateStyle: 'medium', timeStyle: 'short' })),
+      byTag(e.by), el('b', {}, EVENT[e.type] || e.type), ' ', eventText(e),
+      e.reason ? el('div', { class: 'sub' }, t('event.reason', { reason: e.reason })) : null)))
+    : el('div', { class: 'sub' }, t('timeline.empty')));
+}
 
 mod('dirty', 'repos', t('dirty.title'), 5, () => {
   const list = D.repos.filter(r => r.dirty && !P[r.name]).sort((a, b) => b.dirty - a.dirty), max = list[0]?.dirty || 1;
@@ -338,7 +383,7 @@ const store = (() => {
     },
   };
 })();
-let layout = {}, view = VIEWS.some(v => '#' + v[0] === location.hash) ? location.hash.slice(1) : 'overview';
+let layout = {}, view = 'overview'; // 真正的页面由 route() 按 hash 决定
 function normalize(saved) {
   layout = {};
   for (const [v] of VIEWS) {
@@ -406,7 +451,9 @@ function bindResize(sec, rz) {
   });
   rz.addEventListener('dblclick', () => flip(() => { item(sec).h = null; applySize(sec, item(sec)); store.save(layout); }));
 }
+let detail = null; // 打开着详情的项目 id；null 时显示当前页的模块
 function mount() {
+  if (detail) return void grid.replaceChildren(projectDetail(detail));
   grid.replaceChildren(...layout[view].map((it, i) => {
     const m = MODS[it.id];
     const head = el('header', { class: 'mhead' }, el('span', { class: 'grip', 'aria-hidden': 'true' }, '⋮⋮'), el('span', {}, m.title));
@@ -419,8 +466,8 @@ function mount() {
 
 // ---------- dock ----------
 const dock = document.getElementById('dock'), pill = document.getElementById('pill');
-function go(v) {
-  view = v; history.replaceState(null, '', '#' + v);
+function go(v, id = null) {
+  view = v; detail = id; history.replaceState(null, '', '#' + (id ? 'project/' + encodeURIComponent(id) : v));
   for (const b of dock.querySelectorAll('[data-view]')) {
     if (b.dataset.view === v) { b.setAttribute('aria-current', 'page'); pill.style.width = b.offsetWidth + 'px'; pill.style.transform = `translateX(${b.offsetLeft}px)`; }
     else b.removeAttribute('aria-current');
@@ -433,7 +480,16 @@ const reset = el('button', { title: t('layout.resetHint') }, icon('M4 12a8 8 0 1
 reset.onclick = () => { normalize(null); store.save(layout); mount(); };
 dock.append(el('div', { class: 'sep' }), reset);
 
-normalize(null); go(view);
+// #project/<id> 是项目详情，算在“项目”页下；其余 hash 是页面名。点卡片和浏览器后退都走这里
+function route() {
+  const h = location.hash.slice(1);
+  let id = null;
+  if (h.startsWith('project/')) try { id = decodeURIComponent(h.slice(8)); } catch {} // 坏掉的 %xx 当成没有这个项目
+  if (id != null && Object.hasOwn(P, id)) go('projects', id);
+  else go(VIEWS.some(v => v[0] === h) ? h : 'overview');
+}
+addEventListener('hashchange', route);
+normalize(null); route();
 store.load().then(s => s || !window.claude ? s : new Promise(r => setTimeout(r, 1500)).then(() => store.load())).then(saved => { // artifact 的存储刚打开时可能还没连上，再试一次
   const before = JSON.stringify(layout); if (saved) normalize(saved); if (JSON.stringify(layout) !== before) mount(); });
 </script>
