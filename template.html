@@ -81,6 +81,10 @@ svg text { fill: var(--text-2); font-size: 11px; }
 .edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 12px; }
 .edit select, .edit input, .edit button { font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
 .edit input { flex: 1; min-width: 8em; }
+/* 设置页：一项一行，标签在上 */
+.edit textarea { font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; resize: vertical; }
+fieldset.edit { border: 0; padding: 0; margin: 0; }
+.field { flex-basis: 100%; display: grid; gap: 4px; max-width: 560px; font-size: 13px; margin-bottom: 6px; }
 .edit button { cursor: pointer; background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .edit button:disabled { opacity: .5; cursor: default; }
 .edit :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -152,6 +156,7 @@ ol.timeline time { color: var(--text-2); font-size: 13px; margin-right: 8px; fon
 #dock button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #pill { position: absolute; top: 6px; bottom: 6px; left: 0; border-radius: 16px; background: var(--accent-soft); transition: transform .4s var(--ease), width .4s var(--ease); }
 #dock .sep { width: 1px; margin: 8px 4px; background: var(--line); }
+@media (max-width: 480px) { #dock { gap: 0; } #dock button { padding: 8px 8px; font-size: 12px; } } /* 四个页签加重置，窄屏上也放得下 */
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
@@ -167,8 +172,10 @@ ol.timeline time { color: var(--text-2); font-size: 13px; margin-right: 8px; fon
 <script>
 // 页面数据。本地服务每次操作成功后返回新的完整状态，由 load() 换上，再 mount() 重画当前页
 let D, P, tracked, todos, EVENTS;
-// 界面文字全在 strings.json（en / zh-CN / zh-TW 键名相同），按浏览器首选语言选，不是这三种就用 English
-const LANG = (l => /^zh-(tw|hk|mo|hant)\b/i.test(l) ? 'zh-TW' : /^zh\b/i.test(l) ? 'zh-CN' : 'en')(navigator.language || '');
+// 界面文字全在 strings.json（en / zh-CN / zh-TW 键名相同）。先看设置里的语言，空的就按浏览器首选语言选，不是这三种就用 English
+// 换语言要重新加载页面：模块标题、状态名这些在脚本开头就按 LANG 定好了
+const browserLang = l => /^zh-(tw|hk|mo|hant)\b/i.test(l) ? 'zh-TW' : /^zh\b/i.test(l) ? 'zh-CN' : 'en';
+const LANG = Object.hasOwn(window.STRINGS, window.DATA.settings.language) ? window.DATA.settings.language : browserLang(navigator.language || '');
 const t = (key, vars = {}) => window.STRINGS[LANG][key].replace(/\{(\w+)\}/g, (_, k) => vars[k]);
 const fmt = n => new Intl.NumberFormat(LANG).format(n);
 // 'YYYY-MM-DD' 按 UTC 解析，所以也按 UTC 显示，免得时区把日期挪一天；解析不了的原样返回
@@ -177,8 +184,6 @@ const fmtDate = (s, opts = { dateStyle: 'medium' }) => {
   return isNaN(d) ? s : new Intl.DateTimeFormat(LANG, s.length > 10 ? opts : { ...opts, timeZone: 'UTC' }).format(d);
 };
 document.documentElement.lang = LANG;
-document.title = t('title');
-document.querySelector('h1').textContent = t('title');
 document.getElementById('dock').setAttribute('aria-label', t('nav.label'));
 const SVG = 'http://www.w3.org/2000/svg';
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -213,6 +218,9 @@ function load(data) {
   // 每个项目的事件按时间排好：at 都是同一格式的 ISO 本地时间，按字符串比就是按时间比；同一时刻保持文件里的顺序
   EVENTS = {};
   for (const e of [...D.events].sort((a, b) => String(a.at ?? '') < String(b.at ?? '') ? -1 : String(a.at ?? '') > String(b.at ?? '') ? 1 : 0)) (EVENTS[e.project] ||= []).push(e);
+  // 看板名称：设置里填了就用它，空的用当前语言的默认名
+  const name = typeof D.settings.boardName === 'string' && D.settings.boardName.trim() || t('title');
+  document.title = name; document.querySelector('h1').textContent = name;
   document.getElementById('stamp').textContent = t('stamp', { generated: fmtDate(D.generated, { dateStyle: 'medium', timeStyle: 'short' }), updated: fmtDate(D.updated) });
 }
 load(window.DATA);
@@ -220,7 +228,8 @@ if (D.imported) document.getElementById('saved').textContent = t('imported');
 // serve.py 提供的页面带 served；双击打开的静态网页没有，只读、不显示编辑入口
 document.getElementById('mode').textContent = t(D.served ? 'mode.editable' : 'mode.readonly');
 const ERRORS = { unknownProject: t('error.unknownProject'), badStatus: t('error.badStatus'), badRequest: t('error.badRequest'), dataError: t('error.dataError'),
-  noNextStep: t('error.noNextStep'), unknownItem: t('error.unknownItem'), emptyText: t('error.emptyText') };
+  noNextStep: t('error.noNextStep'), unknownItem: t('error.unknownItem'), emptyText: t('error.emptyText'),
+  badLimit: t('error.badLimit'), badDays: t('error.badDays'), badFolder: t('error.badFolder') };
 let asking = null; // 刚完成下一步、正在问“接下来做什么”的项目 id
 // 发一个操作给本地服务；成功就换上服务返回的新状态、重画当前页（详情还开着），返回 null；失败返回给用户看的错误文字
 async function act(action) {
@@ -233,8 +242,8 @@ async function act(action) {
     return null;
   } catch { return t('error.network'); }
 }
-// 编辑表单：提交时 build() 给出要发的操作，返回 null 表示用户在确认框里取消了；失败时错误写在表单里
-function editForm(controls, label, build) {
+// 编辑表单：提交时 build() 给出要发的操作，返回 null 表示用户在确认框里取消了；失败时错误写在表单里，成功后执行 then
+function editForm(controls, label, build, then) {
   const btn = el('button', { type: 'submit' }, label), msg = el('span', { class: 'err', role: 'alert' });
   const form = el('form', { class: 'edit' }, controls, btn, msg);
   form.onsubmit = async e => {
@@ -243,7 +252,7 @@ function editForm(controls, label, build) {
     if (!action) return;
     btn.disabled = true; msg.textContent = '';
     const err = await act(action);
-    if (err) { msg.textContent = err; btn.disabled = false; }
+    if (err) { msg.textContent = err; btn.disabled = false; } else then?.();
   };
   return form;
 }
@@ -467,11 +476,37 @@ mod('others', 'repos', t('others.title'), 12, () => (D.others || []).length ? el
     el('td', { class: 'n' }, fmt(sum(r.daily))), el('td', { class: 'n' }, fmt(r.dirty)))))
   : el('div', { class: 'sub' }, t('others.empty')));
 
+// ---------- 设置 ----------
+const LANGS = { en: 'English', 'zh-CN': '简体中文', 'zh-TW': '繁體中文' }; // 语言名用各自的写法，不翻译
+const lines = s => s.split('\n').map(x => x.trim()).filter(Boolean);
+const field = (label, control, hint) => el('label', { class: 'field' }, el('span', {}, label), control, hint ? el('span', { class: 'sub' }, hint) : null);
+// 不开服务时只显示当前的值；服务端校验并保存，改了扫描的文件夹或账号会重新扫描
+mod('settings', 'settings', t('settings.title'), 12, () => {
+  const s = D.settings, firstRun = !s.roots.length;
+  const name = el('input', { type: 'text', value: s.boardName, placeholder: t('title') });
+  const lang = el('select', {}, Object.entries({ '': t('settings.languageAuto'), ...LANGS }).map(([v, label]) => el('option', v === s.language ? { value: v, selected: '' } : { value: v }, label)));
+  const limit = el('input', { type: 'number', min: 1, step: 1, value: s.activeLimit });
+  const days = el('input', { type: 'number', min: 1, max: 36500, step: 1, value: s.stalledDays });
+  const roots = el('textarea', { rows: 3 }, s.roots.join('\n')), owners = el('textarea', { rows: 3 }, s.owners.join('\n'));
+  const fields = [
+    firstRun && D.served ? el('div', { class: 'ask' }, t('settings.firstRun')) : null,
+    field(t('settings.boardName'), name, t('settings.boardNameHint')), field(t('settings.language'), lang),
+    field(t('settings.activeLimit'), limit), field(t('settings.stalledDays'), days),
+    field(t('settings.roots'), roots, t('settings.rootsHint')), field(t('settings.owners'), owners, t('settings.ownersHint')),
+  ];
+  if (!D.served) return [el('div', { class: 'sub' }, t('settings.readonly')), el('fieldset', { class: 'edit', disabled: '' }, fields)];
+  return editForm(fields, t('settings.save'), () => ({ type: 'settings', boardName: name.value, language: lang.value,
+    activeLimit: Number(limit.value), stalledDays: Number(days.value), roots: lines(roots.value), owners: lines(owners.value) }),
+  () => lang.value !== s.language ? location.reload() : firstRun && D.settings.roots.length ? go('overview') : say(t('settings.saved'))); // 第一次填好文件夹、扫描完就去总览
+});
+// 票 09 的“更新”部分（版本号、检查更新、更新记录）作为 mod('updates', 'settings', ...) 加在这里，排在设置后面
+
 // ---------- 布局：保存、排序、改尺寸 ----------
 const VIEWS = [
   ['overview', t('view.overview'), 'M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z'],
   ['projects', t('view.projects'), 'M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z'],
   ['repos', t('view.repos'), 'M6 4v10a4 4 0 0 0 4 4h4M6 4a2 2 0 1 0 0 .01M18 18a2 2 0 1 0 0 .01M18 8a2 2 0 1 0 0 .01M18 10c0 3-3 4-6 4'],
+  ['settings', t('view.settings'), 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4'],
 ];
 // 发布成 artifact 时页面在沙盒里，没有 localStorage，用它提供的 db；本地直接打开时用 localStorage
 const say = msg => document.getElementById('saved').textContent = msg;
@@ -598,6 +633,7 @@ function route() {
   else go(VIEWS.some(v => v[0] === h) ? h : 'overview');
 }
 addEventListener('hashchange', route);
+if (!location.hash && !D.settings.roots.length) history.replaceState(null, '', '#settings'); // 第一次运行，还没有扫描的文件夹：先去设置页填
 normalize(null); route();
 store.load().then(s => s || !window.claude ? s : new Promise(r => setTimeout(r, 1500)).then(() => store.load())).then(saved => { // artifact 的存储刚打开时可能还没连上，再试一次
   const before = JSON.stringify(layout); if (saved) normalize(saved); if (JSON.stringify(layout) !== before) mount(); });

@@ -32,7 +32,7 @@ SKIP_DIRS = {"node_modules", "venv", "__pycache__"}
 #   language          "" = 跟随浏览器；或 "en" / "zh-CN" / "zh-TW"
 #   activeLimit       进行中上限（整数）
 #   stalledDays       停滞天数（整数）
-#   roots             要扫描的文件夹，可以用 ~
+#   roots             要扫描的文件夹，可以用 ~；第一次运行时为空，页面直接打开设置页让用户先填
 #   owners            我的账号（GitHub 用户名），origin 不属于这些账号的仓库算别人的
 #   autoCheckUpdates  是否自动检查更新
 #   lastUpdateCheck   上次检查更新的时间和结果，null = 还没检查过
@@ -60,7 +60,7 @@ SETTINGS, PROJECTS, EVENTS = "settings.json", "projects.json", "events.jsonl"
 STATUSES = ("idea", "active", "paused", "done", "dropped")
 DEFAULT_SETTINGS = {
     "boardName": "", "language": "", "activeLimit": 3, "stalledDays": 14,
-    "roots": ["~/Documents"], "owners": [], "autoCheckUpdates": True, "lastUpdateCheck": None,
+    "roots": [], "owners": [], "autoCheckUpdates": True, "lastUpdateCheck": None,
 }
 DEFAULT_PROJECT = {"tagline": "", "status": "idea", "nextStep": "", "paths": [], "milestones": [], "todos": [], "blockers": []}
 
