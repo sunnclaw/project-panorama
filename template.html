@@ -251,11 +251,19 @@ mod('dirty', 'repos', '搁置的仓库里没提交的文件', 5, () => {
   }));
 });
 
-mod('table', 'repos', '全部仓库', 7, () => el('table', {},
+mod('table', 'repos', '我的仓库', 7, () => el('table', {},
   el('tr', {}, ['仓库', '分支', '上次提交', '近 30 天', '没推送', '没提交'].map((t, i) => el('th', { class: i > 2 ? 'n' : '' }, t))),
   D.repos.map(r => el('tr', {},
     el('td', {}, title(r), el('div', { class: 'sub' }, r.path)), el('td', {}, r.branch || '—'), el('td', {}, ago(r.last)),
     el('td', { class: 'n' }, String(sum(r.daily))), el('td', { class: 'n' }, r.ahead == null ? '无远端' : String(r.ahead)), el('td', { class: 'n' }, String(r.dirty))))));
+
+// origin 属于别人的仓库（下载来参考的），不计入上面任何统计
+mod('others', 'repos', '别人的仓库', 12, () => (D.others || []).length ? el('table', {},
+  el('tr', {}, ['仓库', '来自', '上次提交', '近 30 天', '没提交'].map((t, i) => el('th', { class: i > 2 ? 'n' : '' }, t))),
+  D.others.map(r => el('tr', {},
+    el('td', {}, r.name, el('div', { class: 'sub' }, r.path)), el('td', {}, r.owner), el('td', {}, ago(r.last)),
+    el('td', { class: 'n' }, String(sum(r.daily))), el('td', { class: 'n' }, String(r.dirty)))))
+  : el('div', { class: 'sub' }, '没有。在 notes.json 的 owners 里填上你的 GitHub 账号，origin 属于其他账号的仓库就会列在这里。'));
 
 // ---------- 布局：保存、排序、改尺寸 ----------
 const VIEWS = [

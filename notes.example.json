@@ -1,6 +1,7 @@
 {
   "updated": "2026-01-01",
   "roots": ["~/code"],
+  "owners": ["you"],
   "focus": [
     "给 Tide Notes 定价，然后在商店后台建内购商品",
     "把 Paper Garden 的本地提交推到远端备份",

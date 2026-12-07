@@ -34,7 +34,8 @@ python3 collect.py --demo
    ```
 
 2. 编辑 `notes.json`：
-   - `roots`：要扫描的文件夹。脚本会找这些文件夹下一层的 git 仓库。
+   - `roots`：要扫描的文件夹。脚本会往下找两层 git 仓库（`collect.py` 里的 `DEPTH`），git worktree 也算；跳过 `node_modules` 这类文件夹。
+   - `owners`：算作你自己的 GitHub 账号（可以加上同事的）。`origin` 属于其他账号的仓库会被当成下载来参考的，单独列在“仓库”页的“别人的仓库”里，不计入提交图和概览数字。没有远端的仓库算你的。留空就全部算你的。
    - `projects`：你想重点跟踪的项目，键是仓库的文件夹名。每个项目可以写阶段、里程碑、卡点和待办。待办的 `who` 填“你”或“Claude”。
    - `focus`：现在最该做的几件事。
 3. 生成网页：
@@ -60,14 +61,17 @@ python3 collect.py --demo
 | `collect.py` | 扫描仓库，把数据填进模板 |
 | `template.html` | 看板网页的全部界面代码，改样式改这里 |
 | `notes.example.json` | 配置和判断的示例 |
+| `test_collect.py` | 扫描规则的测试：`python -m unittest test_collect` |
 | `docs/daily-briefing-prompt.md` | 每日简报的提示词 |
 
 `index.html` 是生成出来的，不要直接改。
 
 ## 已知的限制
 
-- 只扫描 `roots` 下一层的仓库，不递归。
+- 只往 `roots` 下找两层；找到仓库后不再往仓库里面找（子模块不会单独列出）。
+- 同一个仓库的几个 worktree 会各占一行，但近 30 天的提交只算在第一个上，免得重复计算。
 - “没推送的提交”数的是当前分支上、任何远端都没有的提交；没有远端的仓库显示“无远端”。
+- 自己 fork 的仓库 `origin` 是你的账号，会算成你的。
 - 布局存在浏览器的 localStorage 里，换浏览器或清数据后会恢复默认。
 - 界面只有中文。
 
