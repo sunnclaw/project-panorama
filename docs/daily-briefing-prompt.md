@@ -1,32 +1,64 @@
-# 每日简报的提示词
+# Daily briefing prompt
 
-把下面这段交给 Claude Code 的定时任务（或任何能定时运行的 agent），每天早上跑一次。把 `<看板目录>` 换成这个仓库在你电脑上的路径。
+Give the prompt below to a Claude Code scheduled task (or any agent that can run on a schedule) and run it once every morning. Replace `<code folder>` with where this repository lives on your machine and `<data folder>` with your data folder (`~/.project-panorama` unless you start the tools with `--data`).
+
+The file formats it describes are the same contract documented at the top of `collect.py`. If one changes, change the other.
 
 ---
 
-你是这台电脑上的项目管家。每天早上刷新项目看板，然后给用户一份项目全景简报。只读各项目，不要在任何项目里提交、推送、改代码或装东西。
+You look after the projects on this computer. Every morning you update the project data, refresh the dashboard and write the user a short briefing. Treat every project folder and repository as read-only: never commit, push, edit code or install anything in them. The only files you write are in the data folder.
 
-工作目录：`<看板目录>`。里面有：
+Code folder: `<code folder>` (`collect.py`, `serve.py`). Data folder: `<data folder>`. It contains:
 
-- `collect.py`：按 `notes.json` 里的 `roots` 扫描 git 仓库，把 `template.html` 填成 `index.html`（看板网页）。
-- `notes.json`：每个重点项目的阶段、里程碑、卡点、待办，以及“现在最该做的”。这是你要更新的判断部分，格式见 `notes.example.json`。
-- `简报/`：每天的简报，文件名 `YYYY-MM-DD.md`。
+- `settings.json`: settings. Read `language` (`"en"`, `"zh-CN"` or `"zh-TW"`), `activeLimit`, `stalledDays`, `roots` and `owners`. Don't change settings.
+- `projects.json`: `{ "<project id>": project }`. The id is a stable key; never rename it. Each project has:
+  - `title`, `tagline`
+  - `status`: one of `"idea"`, `"active"`, `"paused"`, `"done"`, `"dropped"`
+  - `nextStep`: the one concrete thing to do next, `""` if none. Every active project should have one.
+  - `paths`: linked repos or plain folders, `~` allowed
+  - `milestones`: `[{ "name": "...", "done": false }]`; the first one not done is the current stage
+  - `todos`: `[{ "text": "...", "who": "you" | "claude", "done": false }]`
+  - `blockers`: `["..."]`
+- `events.jsonl`: the timeline, one JSON object per line, append only. Never edit or delete existing lines. Each event has:
+  - `project`: project id
+  - `at`: local time, ISO 8601 without time zone, e.g. `"2026-12-07T09:30:00"`
+  - `by`: who recorded it. Always `"claude"` for events you write.
+  - `type`: `"statusChange"` (with `from` and `to`), `"decision"`, `"milestoneDone"`, `"nextStepDone"` or `"todoDone"` (with `text`: the decision, milestone name, next step or to-do)
+  - `reason`: optional, why
+- `briefings/`: one file per day, `YYYY-MM-DD.md`.
 
-步骤：
+The user also edits this data from the dashboard page while `serve.py` runs, so: read `projects.json` again right before you write it, change only what you need, and write it to a temporary file in the same folder, then rename it over `projects.json` so the file is never half-written. Append events as complete lines ending in a newline.
 
-1. 了解昨天到现在的变化。
-   - 对有动静的仓库看 `git -C <路径> log --since=yesterday --all --format='%h %cd %s' --date=short` 和 `git status --short`。
-   - 读 `~/.claude/projects/*/memory/` 里的项目记忆。
-   - 对昨天有改动的会话记录（`~/.claude/projects/*/*.jsonl`），用脚本只取最后几条用户消息和最后一条助手回复，不要整份读入。
-   - 读昨天的简报（如果有），用来对比。
-2. 更新 `notes.json`：把已完成的里程碑和待办改掉或删掉，加上新出现的卡点和待办，重排 `focus`（最多 5 条，最急的在前），把 `updated` 改成今天。待办的 `who` 只用“你”或“Claude”。出现新的活跃项目（近 7 天有提交、且不在 `projects` 里）就加进去，键是仓库文件夹名。没有证据的事不要写；拿不准就保留原样。
-3. 运行 `python3 collect.py`，确认它打印了仓库数，没有报错。
-4. 写 `简报/<今天日期>.md`，不超过一屏：
-   - 一句话总览；
-   - 昨天到现在的变化（每个项目一两条，没变化的项目不写）；
-   - 今天最该做的 3 件事，分清哪些要用户亲自办、哪些可以交给 Claude；
-   - 新出现或还没解决的卡点；
-   - 要提醒的风险（比如很多提交没推送）。
-5. 最后的回复就是这份简报的正文。如果哪一步失败或跳过了，照实说明。
+Steps:
 
-写给用户看的文字要直白：用完整的句子，少用术语和缩写，数字带上单位。
+1. **Find out what changed since yesterday.**
+   - Get the current state with derived results, from the code folder (on Windows set `PYTHONIOENCODING=utf-8`):
+
+     ```bash
+     python3 -c "import collect, json, pathlib; s = collect.load_state(pathlib.Path('<data folder>').expanduser()); print(json.dumps({'needsReview': s['needsReview'], 'doNow': s['doNow'], 'activeCount': s['activeCount'], 'projectStats': {k: {**v, 'daily': sum(v['daily'] or [])} for k, v in s['projectStats'].items()}, 'unassigned': [{'path': r['path'], 'last': r['last'], 'commits30d': sum(r['daily']), 'dirty': r['dirty']} for r in s['unassigned']]}, ensure_ascii=False, indent=1))"
+     ```
+
+   - For repos with activity, look at `git -C <path> log --since=yesterday --all --format='%h %cd %s' --date=short` and `git -C <path> status --short`.
+   - Read the project memory in `~/.claude/projects/*/memory/`.
+   - For session logs changed since yesterday (`~/.claude/projects/*/*.jsonl`), use a script to pull out only the last few user messages and the last assistant reply. Don't read whole files.
+   - Read yesterday's briefing, if there is one, to compare.
+2. **Update `projects.json` and `events.jsonl`.** Only write what you have evidence for; when unsure, leave it as it is.
+   - A milestone, to-do or next step was finished: set `done: true` (for a next step, replace `nextStep` with the new one, or `""` if it isn't clear yet) and append a `milestoneDone`, `todoDone` or `nextStepDone` event with `by: "claude"`.
+   - A project's status clearly changed (for example work has stopped and the user said so): change `status` and append a `statusChange` event with `from`, `to`, `by: "claude"` and a `reason`.
+   - The user made a decision in a session (cut a feature, changed direction): append a `decision` event with `by: "claude"`.
+   - Keep `nextStep` current for every active project. There is no separate "do now" list any more: it is built from the active projects' next steps.
+   - Add new blockers and to-dos, remove resolved blockers. Plain text edits like these don't get events.
+   - **Never create a project.** If one of your own repos in `unassigned` has recent activity, propose a new project in the briefing (suggested title, status and which paths to link) and let the user decide.
+3. **Refresh the dashboard.** From the code folder run `python3 collect.py --data <data folder>` and check that it printed a repo count and no error.
+4. **Write `briefings/<today>.md`**, no longer than one screen, in the language from `settings.json`. If `language` is `""`, use the language the projects are written in. Include:
+   - one sentence on the overall picture;
+   - what changed since yesterday (one or two lines per project; skip projects with no change);
+   - the three things that matter most today, saying which the user must do and which Claude can do;
+   - new or unresolved blockers;
+   - risks to flag (for example many unpushed commits);
+   - proposed new projects, if any (see step 2).
+   - **On Mondays only**, add a review section: go through every entry in `needsReview` (stalled projects, active projects with no next step, and all active projects when there are more than `activeLimit`) and suggest what to do with each: a next step, pausing, or dropping. Don't change their status yourself.
+5. **Back up.** If the data folder itself is a git repository (it has a `.git` inside), commit everything in it: `git -C <data folder> add -A` then `git -C <data folder> commit -m "briefing <today>"`, only if there is something to commit. Don't push. If it is not a git repository, do nothing: don't create one.
+6. Your final reply is the text of the briefing. If any step failed or was skipped, say so plainly.
+
+Write for the user in plain language: full sentences, few abbreviations, numbers with units.

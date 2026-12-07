@@ -4,7 +4,7 @@
 用法：
   python3 collect.py               读 ~/.project-panorama/，在里面生成 index.html
   python3 collect.py --data <路径>  换一个数据文件夹
-  python3 collect.py --demo        用 notes.example.json 和假的仓库数据生成 demo.html，不碰你的数据和仓库
+  python3 collect.py --demo        用 demo.json 里编好的项目、事件和仓库生成 demo.html，不碰你的数据和仓库
 第一次运行时会建好数据文件夹；代码文件夹里有旧的 notes.json 时导入一次，原文件保留。
 """
 import argparse
@@ -276,26 +276,34 @@ def scan(repo, count_commits=True):
     }
 
 
-def fake_repos(notes):
-    """演示用：按示例里的项目名编几个仓库。固定随机种子，每次结果一样。"""
+def fake_repos(specs):
+    """演示用：按 demo.json 里的 repos 编仓库数据，路径都在 ~/code 下。固定随机种子，每次结果一样。"""
     rnd = random.Random(7)
     today = datetime.date.today()
-    names = list(notes["projects"]) + ["old-experiments", "dotfiles", "scratch"]
     repos = []
-    for i, name in enumerate(names):
-        tracked = name in notes["projects"]
-        daily = [rnd.choice([0, 0, 1, 2, 5, 9]) if tracked and rnd.random() < 0.6 else 0 for _ in range(DAYS)]
-        dirty = rnd.randint(0, 6) if tracked else rnd.randint(3, 80)
-        ahead = rnd.randint(0, 12) if tracked else None
+    for s in specs:
+        last = s["lastAgo"]
+        daily = [rnd.choice([1, 2, 3, 5, 8]) if DAYS - 1 - i >= last and rnd.random() < s.get("busy", 0) else 0 for i in range(DAYS)]
+        if last < DAYS:  # 最后一次提交那天至少一个提交，和 last 对得上
+            daily[DAYS - 1 - last] = max(daily[DAYS - 1 - last], 1)
         repos.append({
-            "name": name, "path": f"~/code/{name}", "branch": "main",
-            "last": (today - datetime.timedelta(0 if tracked else 40 * i)).isoformat(), "lastSubject": "",
-            "dirty": dirty, "ahead": ahead, "groupAhead": ahead,  # 演示仓库各自一组
-            "daily": daily, "owner": None, "gitDir": f"~/code/{name}/.git",
+            "name": s["name"], "path": f"~/code/{s['name']}", "branch": "main",
+            "last": (today - datetime.timedelta(last)).isoformat(), "lastSubject": "",
+            "dirty": s["dirty"], "ahead": s["ahead"], "groupAhead": s["ahead"],  # 演示仓库各自一组
+            "daily": daily, "owner": s.get("owner"), "gitDir": f"~/code/{s['name']}/.git",
         })
-    repos.append({**repos[-1], "name": "someone-elses-lib", "path": "~/code/someone-elses-lib", "owner": "someone", "gitDir": "~/code/someone-elses-lib/.git",
-                  "daily": [rnd.choice([0, 3, 8]) for _ in range(DAYS)]})
     return repos
+
+
+def demo_state():
+    """演示用的页面数据：全部来自 demo.json，事件的 ago 换成几天前的时间。不读数据文件夹，不扫描仓库；
+    项目的关联路径都要在 demo.json 的 repos 里，否则会被当成普通文件夹去读真实磁盘。"""
+    demo = json.loads((HERE / "demo.json").read_text(encoding="utf-8"))
+    today = datetime.date.today()
+    events = [{**{k: v for k, v in e.items() if k != "ago"}, "at": (today - datetime.timedelta(e["ago"])).isoformat() + "T09:30:00"}
+              for e in demo["events"]]
+    projects = {pid: {**DEFAULT_PROJECT, **p} for pid, p in demo["projects"].items()}
+    return build({**DEFAULT_SETTINGS, **demo["settings"]}, projects, events, fake_repos(demo["repos"]), today.isoformat())
 
 
 def derive(settings, projects, events, stats, today):
@@ -394,10 +402,7 @@ def main():
     ap.add_argument("--data", default=DATA_DIR, help=f"数据文件夹，默认 {DATA_DIR}")
     args = ap.parse_args()
     if args.demo:
-        notes = json.loads((HERE / "notes.example.json").read_text(encoding="utf-8"))
-        repos = fake_repos(notes)
-        changes, projects = import_notes(notes, repos)
-        data = build({**DEFAULT_SETTINGS, **changes}, projects, [], repos, datetime.date.today().isoformat())
+        data = demo_state()
         out = HERE / "demo.html"
     else:
         data_dir = pathlib.Path(args.data).expanduser()

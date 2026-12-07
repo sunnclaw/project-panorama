@@ -1,0 +1,148 @@
+{
+  "settings": {
+    "activeLimit": 3,
+    "stalledDays": 14,
+    "roots": ["~/code"],
+    "owners": ["you"]
+  },
+  "projects": {
+    "tide-notes": {
+      "title": "Tide Notes",
+      "tagline": "A notes app that reminds you on the rhythm of the tides",
+      "status": "active",
+      "nextStep": "Decide the price tiers so the in-app purchases can be created",
+      "paths": ["~/code/tide-notes"],
+      "milestones": [
+        { "name": "Core features", "done": true },
+        { "name": "Icon and screenshots", "done": true },
+        { "name": "Privacy policy page", "done": true },
+        { "name": "Pricing", "done": false },
+        { "name": "Submit for review", "done": false }
+      ],
+      "todos": [
+        { "text": "Sign the paid apps agreement and fill in tax details", "who": "you", "done": false },
+        { "text": "Write the store description", "who": "claude", "done": true },
+        { "text": "Make two sets of store screenshots", "who": "claude", "done": false }
+      ],
+      "blockers": ["In-app purchases can't be created until the price is set"]
+    },
+    "paper-garden": {
+      "title": "Paper Garden",
+      "tagline": "Origami tutorial website, front end and API",
+      "status": "active",
+      "nextStep": "Shoot the step photos for tutorials 4 to 10",
+      "paths": ["~/code/paper-garden-web", "~/code/paper-garden-api"],
+      "milestones": [
+        { "name": "Site skeleton", "done": true },
+        { "name": "First 10 tutorials", "done": false },
+        { "name": "Search", "done": false }
+      ],
+      "todos": [
+        { "text": "Pick a search provider", "who": "you", "done": false },
+        { "text": "Add previous / next links to tutorial pages", "who": "claude", "done": false }
+      ],
+      "blockers": []
+    },
+    "trail-log": {
+      "title": "Trail Log",
+      "tagline": "Hiking diary with GPX import",
+      "status": "active",
+      "nextStep": "",
+      "paths": ["~/code/trail-log"],
+      "milestones": [
+        { "name": "GPX import", "done": true },
+        { "name": "Map view", "done": false }
+      ],
+      "todos": [
+        { "text": "Try two map tile providers and compare cost", "who": "claude", "done": false }
+      ],
+      "blockers": []
+    },
+    "moss-engine": {
+      "title": "Moss Engine",
+      "tagline": "Small 2D game engine, a practice project",
+      "status": "active",
+      "nextStep": "Profile the sprite batcher on the old laptop",
+      "paths": ["~/code/moss-engine"],
+      "milestones": [],
+      "todos": [],
+      "blockers": ["Frame drops on integrated graphics, cause unknown"]
+    },
+    "pocket-budget": {
+      "title": "Pocket Budget",
+      "tagline": "Envelope budgeting that works offline",
+      "status": "idea",
+      "nextStep": "",
+      "paths": [],
+      "milestones": [],
+      "todos": [],
+      "blockers": []
+    },
+    "lantern-cli": {
+      "title": "Lantern CLI",
+      "tagline": "Command-line client for a self-hosted photo library",
+      "status": "paused",
+      "nextStep": "",
+      "paths": ["~/code/lantern-cli"],
+      "milestones": [
+        { "name": "Upload", "done": true },
+        { "name": "Albums", "done": false }
+      ],
+      "todos": [],
+      "blockers": ["The server's album API is still changing"]
+    },
+    "recipe-box": {
+      "title": "Recipe Box",
+      "tagline": "Family recipes as a static site",
+      "status": "done",
+      "nextStep": "",
+      "paths": ["~/code/recipe-box"],
+      "milestones": [
+        { "name": "Import the handwritten cards", "done": true },
+        { "name": "Launch", "done": true }
+      ],
+      "todos": [],
+      "blockers": []
+    },
+    "ink-blog": {
+      "title": "Ink Blog",
+      "tagline": "Hand-rolled blog engine",
+      "status": "dropped",
+      "nextStep": "",
+      "paths": ["~/code/ink-blog"],
+      "milestones": [],
+      "todos": [],
+      "blockers": []
+    }
+  },
+  "events": [
+    { "project": "ink-blog", "ago": 60, "by": "you", "type": "statusChange", "from": "active", "to": "paused" },
+    { "project": "lantern-cli", "ago": 50, "by": "you", "type": "statusChange", "from": "active", "to": "paused", "reason": "Waiting for the server's album API to settle" },
+    { "project": "moss-engine", "ago": 40, "by": "you", "type": "decision", "text": "Drop the custom physics, use a simple AABB check" },
+    { "project": "ink-blog", "ago": 30, "by": "you", "type": "statusChange", "from": "paused", "to": "dropped", "reason": "A hosted blog does the job" },
+    { "project": "tide-notes", "ago": 20, "by": "you", "type": "statusChange", "from": "idea", "to": "active" },
+    { "project": "recipe-box", "ago": 15, "by": "you", "type": "milestoneDone", "text": "Launch" },
+    { "project": "recipe-box", "ago": 15, "by": "you", "type": "statusChange", "from": "active", "to": "done" },
+    { "project": "paper-garden", "ago": 12, "by": "you", "type": "milestoneDone", "text": "Site skeleton" },
+    { "project": "tide-notes", "ago": 9, "by": "claude", "type": "milestoneDone", "text": "Privacy policy page" },
+    { "project": "trail-log", "ago": 5, "by": "you", "type": "statusChange", "from": "paused", "to": "active", "reason": "Hiking season is starting" },
+    { "project": "paper-garden", "ago": 3, "by": "claude", "type": "nextStepDone", "text": "Fix image overflow on phones" },
+    { "project": "tide-notes", "ago": 2, "by": "you", "type": "decision", "text": "Ship 1.0 without iCloud sync", "reason": "Less review risk; add it in 1.1" },
+    { "project": "tide-notes", "ago": 1, "by": "claude", "type": "todoDone", "text": "Write the store description" }
+  ],
+  "repos": [
+    { "name": "tide-notes", "lastAgo": 0, "busy": 0.7, "dirty": 4, "ahead": 3 },
+    { "name": "paper-garden-web", "lastAgo": 1, "busy": 0.5, "dirty": 2, "ahead": 0 },
+    { "name": "paper-garden-api", "lastAgo": 6, "busy": 0.3, "dirty": 0, "ahead": 0 },
+    { "name": "trail-log", "lastAgo": 1, "busy": 0.4, "dirty": 1, "ahead": 5 },
+    { "name": "moss-engine", "lastAgo": 25, "busy": 0.4, "dirty": 6, "ahead": null },
+    { "name": "lantern-cli", "lastAgo": 50, "dirty": 0, "ahead": 0 },
+    { "name": "recipe-box", "lastAgo": 16, "busy": 0.2, "dirty": 0, "ahead": 0 },
+    { "name": "ink-blog", "lastAgo": 61, "dirty": 9, "ahead": 2 },
+    { "name": "dotfiles", "lastAgo": 2, "busy": 0.2, "dirty": 3, "ahead": 1 },
+    { "name": "scratch", "lastAgo": 4, "busy": 0.3, "dirty": 41, "ahead": null },
+    { "name": "old-experiments", "lastAgo": 90, "dirty": 12, "ahead": null },
+    { "name": "someone-elses-lib", "owner": "someone", "lastAgo": 0, "busy": 0.5, "dirty": 0, "ahead": 0 },
+    { "name": "gamedev-tutorials", "owner": "octo-example", "lastAgo": 8, "busy": 0.2, "dirty": 2, "ahead": 0 }
+  ]
+}

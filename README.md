@@ -1,80 +1,117 @@
-# 项目全景
+# Project Panorama
 
-一个放在本机的项目看板：扫描你电脑上的 git 仓库，把每个项目的进度、卡点、待办和提交活动画成一页清爽的网页。数字从 git 现读，判断（进度到哪了、卡在哪、谁该办什么）由你或 Claude 写在一个 JSON 文件里。
+English · [简体中文](README.zh-CN.md)
 
-A local dashboard for all the git projects on your machine: progress, blockers, to-dos and commit activity in one page. No server, no dependencies, one Python script and one HTML template. The UI is in Chinese.
+A local dashboard for the projects on your machine, kept by you and Claude. It scans your git repos for the numbers (commits, unpushed commits, uncommitted files) and puts them next to what only you know: each project's status, next step, milestones, to-dos, blockers and a timeline of what happened.
 
-![演示截图](docs/demo.png)
+Zero dependencies: Python 3.9+ and git, one script, one HTML template. Open the generated page by double-clicking it to look; run a small local server when you want to edit on the page.
 
-## 有什么
+![Demo screenshot](docs/demo.png)
 
-- **三页**，用底部 dock 切换：总览、项目、仓库。
-- **图表**：近 30 天提交的堆叠柱状图、里程碑进度圆环、待办分工条、没提交文件的横条图。
-- **可以自己排版**：拖模块标题换位置，拖右下角改尺寸，双击右下角恢复自动高度。布局存在浏览器里。
-- **克制的动效**：切页浮现、数字滚动、图表生长；系统开了“减少动态效果”时全部关闭。
-- **每日简报**：一段给 Claude Code 定时任务用的提示词，每天早上更新判断、刷新网页、写一份简报。见 [docs/daily-briefing-prompt.md](docs/daily-briefing-prompt.md)。
-- 浅色和深色跟随系统。
+## Features
 
-## 先看演示
+- **Projects, not repos.** A project can link several repos, plain folders without git, or nothing yet. Every worktree of a linked repo counts automatically, and commits are never counted twice.
+- **Board** with five statuses: Idea, Active, Paused, Done, Dropped. Done and Dropped are folded away. An **active limit** (3 by default) warns you when you have started too much.
+- **Needs review** lists stalled projects (no commits and no events for 14 days by default), active projects without a next step, and every active project when you are over the limit. **Do now** is built from the active projects' next steps.
+- **Timeline.** Status changes, decisions, finished milestones, next steps and to-dos are recorded as events, with who recorded them (you or Claude) and an optional reason.
+- **Editing on the page** while `serve.py` runs: change status, write or finish the next step, check off to-dos and milestones, record a decision. Dropping a project, going over the active limit or marking a project done with open items asks for confirmation first.
+- **Repos page**: your repos with the project each belongs to, repos that belong to no project yet, and others' repos (downloaded for reference), which never count in any number.
+- **Settings page**: board name, language, active limit, stalled days, folders to scan, your accounts, update check and changelog.
+- **English, 简体中文 and 繁體中文.** The page follows your browser's language unless you pick one in Settings.
+- **Daily briefing**: a prompt for a Claude Code scheduled task that updates the project data each morning and writes you a short briefing. See [docs/daily-briefing-prompt.md](docs/daily-briefing-prompt.md).
+- Charts, draggable and resizable modules, light and dark themes, and calm motion that turns off when your system asks for reduced motion.
 
-需要 Python 3.9 以上和 git，不用装任何包。
+## Try the demo
 
 ```bash
 python3 collect.py --demo
 ```
 
-然后用浏览器打开生成的 `demo.html`。演示用的是编出来的仓库数据，不会读你的仓库。
+Then open `demo.html` in your browser. The demo uses made-up projects, events and repos from `demo.json`. It does not read your data folder or any real repo.
 
-## 用在自己的项目上
+## Use it
 
-1. 复制示例配置：
-
-   ```bash
-   cp notes.example.json notes.json
-   ```
-
-2. 编辑 `notes.json`：
-   - `roots`：要扫描的文件夹。脚本会往下找两层 git 仓库（`collect.py` 里的 `DEPTH`），git worktree 也算；跳过 `node_modules` 这类文件夹。
-   - `owners`：算作你自己的 GitHub 账号（可以加上同事的）。`origin` 属于其他账号的仓库会被当成下载来参考的，单独列在“仓库”页的“别人的仓库”里，不计入提交图和概览数字。没有远端的仓库算你的。留空就全部算你的。
-   - `projects`：你想重点跟踪的项目，键是仓库的文件夹名。每个项目可以写阶段、里程碑、卡点和待办。待办的 `who` 填“你”或“Claude”。
-   - `focus`：现在最该做的几件事。
-3. 生成网页：
+1. Get the code: `git clone https://github.com/sunnclaw/project-panorama.git`, or download the zip of the latest release.
+2. Start the local server:
 
    ```bash
-   python3 collect.py
+   python3 serve.py
    ```
 
-4. 用浏览器打开 `index.html`。
+   It opens `http://127.0.0.1:8765/` in your browser. On first run it creates your data folder and takes you to Settings: add the folders where your projects live (repos up to two levels down are found) and your GitHub accounts, then save.
+3. Add your projects. Creating projects, renaming them and linking paths are not done on the page: ask Claude, or edit `projects.json` in the data folder yourself (format below).
 
-不在 `projects` 里的仓库也会出现在“仓库”页的表格里，只是没有进度卡片。
+Stop the server with Ctrl+C.
 
-`notes.json`、`index.html` 和 `简报/` 都在 `.gitignore` 里，你的项目信息不会进仓库。
+### Read-only mode
 
-## 让 Claude 每天更新
+You don't need the server just to look. `python3 collect.py` scans your repos and writes `index.html` into the data folder; double-click it to open it. That page is read-only and says so at the top. While the server runs, every edit also rewrites `index.html`, so the double-click version stays current.
 
-`notes.json` 手写也行，但它本来是给 agent 维护的：把 [docs/daily-briefing-prompt.md](docs/daily-briefing-prompt.md) 里的提示词设成 Claude Code 的定时任务，它每天会查看各仓库的变化，更新 `notes.json`，重新生成网页，并写一份简报。
+### Where your data lives
 
-## 文件
+Your data is kept outside the code folder, in `~/.project-panorama/`, so updating, re-downloading or deleting the code never touches it ([ADR 0001](docs/adr/0001-data-outside-code-folder.md)):
 
-| 文件 | 作用 |
+| File | What's in it |
 |---|---|
-| `collect.py` | 扫描仓库，把数据填进模板 |
-| `template.html` | 看板网页的全部界面代码，改样式改这里 |
-| `notes.example.json` | 配置和判断的示例 |
-| `test_collect.py` | 扫描规则的测试：`python -m unittest test_collect` |
-| `docs/daily-briefing-prompt.md` | 每日简报的提示词 |
+| `settings.json` | Settings from the Settings page |
+| `projects.json` | Your projects: status, next step, linked paths, milestones, to-dos, blockers |
+| `events.jsonl` | Timeline events, one JSON object per line, append only |
+| `index.html` | The generated read-only page |
+| `briefings/` | Daily briefings, if you use the prompt |
 
-`index.html` 是生成出来的，不要直接改。
+The exact format is documented at the top of [`collect.py`](collect.py). To keep the data somewhere else (a cloud drive, another disk), pass `--data` to both scripts:
 
-## 已知的限制
+```bash
+python3 serve.py --data ~/Dropbox/panorama
+python3 collect.py --data ~/Dropbox/panorama
+```
 
-- 只往 `roots` 下找两层；找到仓库后不再往仓库里面找（子模块不会单独列出）。
-- 同一个仓库的几个 worktree 会各占一行，但近 30 天的提交只算在第一个上，免得重复计算。
-- “没推送的提交”数的是当前分支上、任何远端都没有的提交；没有远端的仓库显示“无远端”。
-- 自己 fork 的仓库 `origin` 是你的账号，会算成你的。
-- 布局存在浏览器的 localStorage 里，换浏览器或清数据后会恢复默认。
-- 界面只有中文。
+The path can only be given on the command line, because the settings themselves live in that folder. `serve.py --port <port>` changes the port.
 
-## 许可
+To back up your data with history, make the data folder a git repo (`git init` in it). The daily briefing then commits it once at the end of each run. If it isn't a git repo, nothing happens.
+
+**Upgrading from v0.1:** if there is a `notes.json` in the code folder and the data folder has no projects yet, it is imported once on first run (folders to scan, accounts, projects, milestones, to-dos and blockers). The original file is kept and not read again.
+
+### The local server
+
+`serve.py` uses only the Python standard library and listens on `127.0.0.1` only, so other machines on your network can't reach it. It re-reads the data files on every request, so changes Claude makes to the files show up on the next reload. This is a deliberate change from the earlier "no server" design: you can still just double-click the page, and the server is an optional process that adds editing ([ADR 0002](docs/adr/0002-local-server-for-editing.md)).
+
+## Let Claude keep it up to date
+
+The data files are a contract that Claude can read and write directly. Set the prompt in [docs/daily-briefing-prompt.md](docs/daily-briefing-prompt.md) as a Claude Code scheduled task. Every morning it looks at what changed in your repos and sessions, updates statuses and next steps, records events as Claude, refreshes the page and writes a briefing in the language from your settings. On Mondays it adds a review of everything in Needs review. It never creates a project on its own: when it finds an active repo that belongs to no project, it proposes one in the briefing and you decide.
+
+## Updates and privacy
+
+The Settings page shows the installed version and its changelog, which works offline.
+
+While `serve.py` runs, it checks for a new version at most once a day. A check is one HTTPS request to GitHub's API for the latest release of this repository; it only reads the version number, the release notes and the zip link. Nothing about your computer, projects or data is sent (GitHub sees the request itself, like any web request). The static page never checks. You can turn automatic checks off in Settings and use **Check now** instead.
+
+Updating is up to you: run `git pull` in the code folder, or download the zip and replace the code folder. Your data folder is not touched.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `collect.py` | Scans repos, reads the data folder, derives Needs review and Do now, fills the template |
+| `serve.py` | Local server for editing and update checks |
+| `template.html` | The whole page UI |
+| `strings.json` | UI text in English, Simplified Chinese and Traditional Chinese |
+| `changelog.json` | Changelog shown on the Settings page |
+| `demo.json` | Made-up data for `--demo` |
+| `docs/daily-briefing-prompt.md` | The daily briefing prompt |
+| `docs/adr/` | Design decisions |
+| `GLOSSARY.md` | Terms used in the UI and code |
+| `test_*.py` | Tests: `python -m unittest discover -v` |
+
+## Known limitations
+
+- Repos are searched up to two levels below each scanned folder; inside a repo nothing more is searched (submodules aren't listed separately).
+- Several worktrees of one repo each get a row, but their commits are counted once.
+- "Unpushed commits" counts commits on the current branch that no remote has; a repo without a remote shows "No remote".
+- A fork whose `origin` is your account counts as yours.
+- If the page and Claude write `projects.json` at the same moment, the later write wins. Files are never left half-written.
+- The layout is saved in the browser's localStorage, so another browser or cleared site data shows the default layout.
+
+## License
 
 MIT
