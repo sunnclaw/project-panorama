@@ -185,6 +185,17 @@ class DataFolderTest(unittest.TestCase):
         self.assertNotIn("focus", json.loads((self.data / "projects.json").read_text(encoding="utf-8")))
         self.assertTrue(self.legacy.exists())
 
+    def test_legacy_milestones_and_todos_with_loose_shapes_still_load(self):
+        self.legacy.parent.mkdir(parents=True)
+        self.legacy.write_text(json.dumps({"roots": [], "projects": {"a": {
+            "milestones": [{"name": "x"}, {"name": "y", "done": 1}],  # v0.1 只看 m.done 真假，缺了也能用
+            "todos": [{"text": 3, "who": "你"}, {"who": "claude", "done": 0}],
+        }}}), encoding="utf-8")
+        self.assertTrue(collect.init_data(self.data, self.legacy))
+        a = collect.load_data(self.data)[1]["a"]
+        self.assertEqual(a["milestones"], [{"name": "x", "done": False}, {"name": "y", "done": True}])
+        self.assertEqual(a["todos"], [{"text": "3", "who": "you", "done": False}, {"text": "", "who": "claude", "done": False}])
+
     def test_second_run_does_not_import_again(self):
         self.write_legacy()
         collect.init_data(self.data, self.legacy)

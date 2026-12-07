@@ -143,8 +143,9 @@ def import_notes(notes, repos):
             "status": p.get("status") if p.get("status") in STATUSES else "idea",
             "nextStep": "",
             "paths": [r["path"] for r in repos if r["name"] == pid],
-            "milestones": p.get("milestones", []),
-            "todos": [{"text": t["text"], "who": "you" if t.get("who") in ("你", "you") else "claude", "done": t.get("done", False)}
+            # 规整成 load_data 要的形状：v0.1 页面只看真假，缺 done 或 text 不是字符串也能用
+            "milestones": [{"name": str(m.get("name", "")), "done": bool(m.get("done"))} for m in p.get("milestones", [])],
+            "todos": [{"text": str(t.get("text", "")), "who": "you" if t.get("who") in ("你", "you") else "claude", "done": bool(t.get("done"))}
                       for t in p.get("todos", [])],
             "blockers": p.get("blockers", []),
         }
