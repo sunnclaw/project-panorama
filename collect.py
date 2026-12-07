@@ -196,7 +196,8 @@ def link(projects, repos, owners):
     stats = {}
     for pid, dirs in claimed.items():
         linked = [r for r in mine if r["gitDir"] in dirs]
-        aheads = [r["ahead"] for r in linked if r["ahead"] is not None]
+        # 未推送数按 git 目录取一次：同组 worktree 共用提交，按 worktree 相加会重复计算
+        aheads = [a for a in {r["gitDir"]: r["groupAhead"] for r in linked}.values() if a is not None]
         # 没被扫描到的路径当普通文件夹：只用文件修改时间算最后活动；别人的仓库被关联了也不算
         folders = [folder_last(p) for p in projects[pid]["paths"] if same_path(p) not in scanned]
         stats[pid] = {
@@ -228,6 +229,9 @@ def scan(repo, count_commits=True):
     dates = git(repo, "log", "--all", f"--since={DAYS}.days", "--format=%cd", "--date=short").split() if count_commits else []
     # 当前分支上、任何远端都没有的提交数；没有远端的仓库记为空
     ahead = git(repo, "rev-list", "--count", "HEAD", "--not", "--remotes") if git(repo, "remote") else ""
+    # 整个 worktree 组（所有本地分支）里任何远端都没有的提交数，项目汇总用
+    # shortcut: 分离 HEAD 上的提交不算，有人反馈再加上各 worktree 的 HEAD
+    group_ahead = git(repo, "rev-list", "--count", "--branches", "--not", "--remotes") if ahead else ""
     return {
         "name": repo.name,
         "owner": remote_owner(git(repo, "remote", "get-url", "origin")),
@@ -237,6 +241,7 @@ def scan(repo, count_commits=True):
         "lastSubject": git(repo, "log", "-1", "--format=%s"),
         "dirty": len(git(repo, "status", "--porcelain").splitlines()),
         "ahead": int(ahead) if ahead else None,
+        "groupAhead": int(group_ahead) if group_ahead else None,
         "daily": [dates.count(d) for d in days],
     }
 
@@ -250,11 +255,13 @@ def fake_repos(notes):
     for i, name in enumerate(names):
         tracked = name in notes["projects"]
         daily = [rnd.choice([0, 0, 1, 2, 5, 9]) if tracked and rnd.random() < 0.6 else 0 for _ in range(DAYS)]
+        dirty = rnd.randint(0, 6) if tracked else rnd.randint(3, 80)
+        ahead = rnd.randint(0, 12) if tracked else None
         repos.append({
             "name": name, "path": f"~/code/{name}", "branch": "main",
             "last": (today - datetime.timedelta(0 if tracked else 40 * i)).isoformat(), "lastSubject": "",
-            "dirty": rnd.randint(0, 6) if tracked else rnd.randint(3, 80),
-            "ahead": rnd.randint(0, 12) if tracked else None, "daily": daily, "owner": None, "gitDir": f"~/code/{name}/.git",
+            "dirty": dirty, "ahead": ahead, "groupAhead": ahead,  # 演示仓库各自一组
+            "daily": daily, "owner": None, "gitDir": f"~/code/{name}/.git",
         })
     repos.append({**repos[-1], "name": "someone-elses-lib", "path": "~/code/someone-elses-lib", "owner": "someone", "gitDir": "~/code/someone-elses-lib/.git",
                   "daily": [rnd.choice([0, 3, 8]) for _ in range(DAYS)]})

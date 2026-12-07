@@ -97,6 +97,20 @@ class LinkTest(unittest.TestCase):
         self.assertEqual({r["name"]: r["projects"] for r in groups["repos"]}, {"app": ["app"], "app-wt": ["app"]})
         self.assertEqual(groups["unassigned"], [])
 
+    def test_unpushed_commits_of_a_worktree_group_are_counted_once(self):
+        origin = self.root / "origin.git"
+        sh(self.root, "init", "-q", "--bare", str(origin))
+        app = new_repo(self.root / "app", 1)
+        sh(app, "remote", "add", "origin", str(origin))
+        sh(app, "push", "-q", "origin", "HEAD")
+        commit(app, "local 1")
+        commit(app, "local 2")
+        sh(app, "worktree", "add", "-q", str(self.root / "app-wt"), "-b", "wt")
+
+        stats = self.link({"p": {"paths": [str(app)]}})["projectStats"]["p"]
+
+        self.assertEqual(stats["ahead"], 2)
+
     def test_plain_folder_gives_last_activity_from_file_times(self):
         notes = self.root / "notes"
         (notes / "sub").mkdir(parents=True)
