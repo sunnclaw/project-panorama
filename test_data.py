@@ -53,6 +53,14 @@ class DataFolderTest(unittest.TestCase):
         (self.data / "events.jsonl").write_text(json.dumps(event, ensure_ascii=False) + "\n", encoding="utf-8-sig")
         self.assertEqual(collect.load_data(self.data)[2], [event])
 
+    def test_paths_not_a_list_of_strings_is_rejected(self):
+        collect.init_data(self.data, self.legacy)
+        for bad in ("D:/Dev/x", None, [1]):  # 字符串会被逐字符当路径，"/" 会走遍整个盘
+            with self.subTest(paths=bad):
+                (self.data / "projects.json").write_text(json.dumps({"b": {"paths": bad}}), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "paths"):
+                    collect.load_data(self.data)
+
     def test_write_atomic_does_not_share_a_fixed_temp_name(self):
         target = self.tmp / "projects.json"
         (self.tmp / "projects.json.tmp").mkdir()  # 另一个写入者占着固定的临时名
