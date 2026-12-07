@@ -9,7 +9,7 @@
   color-scheme: light;
   --bg: #f4f8f6; --surface: #ffffff; --line: #e6ece9;
   --text: #1c2421; --text-2: #63706b; --accent: #00a383; --accent-soft: #e3f5f0;
-  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s-other: #b9c3bf;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #8a63d2; --s-other: #b9c3bf;
   --warn: #b26a00; --warn-soft: #fff4e0;
   --glass: rgba(255,255,255,.78); --shadow: 0 1px 2px rgba(20,40,32,.04), 0 8px 24px rgba(20,40,32,.06);
   --lift: 0 2px 4px rgba(20,40,32,.06), 0 18px 40px rgba(20,40,32,.14);
@@ -20,7 +20,7 @@
     color-scheme: dark;
     --bg: #131816; --surface: #1b211f; --line: #2a3330;
     --text: #ecf1ef; --text-2: #96a39e; --accent: #2cc5a4; --accent-soft: #17332d;
-    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s-other: #56615d;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #9b7be6; --s-other: #56615d;
     --warn: #e7a84a; --warn-soft: #33290f;
     --glass: rgba(30,37,34,.78); --shadow: 0 1px 2px rgba(0,0,0,.3); --lift: 0 18px 40px rgba(0,0,0,.5);
   }
@@ -162,7 +162,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const daysAgo = d => d ? Math.round((new Date(D.generated.slice(0, 10)) - new Date(d)) / 864e5) : null;
 const ago = d => { const n = daysAgo(d); return n == null ? t('ago.never') : n === 0 ? t('ago.today') : n === 1 ? t('ago.yesterday') : t('ago.days', { n: fmt(n) }); };
 const title = r => P[r.name]?.title || r.name;
-const tracked = D.repos.filter(r => P[r.name]).sort((a, b) => (P[a.name].status !== 'active') - (P[b.name].status !== 'active'));
+// 每个项目带上 collect.py 按关联路径汇总的数字；name 是项目 id
+const tracked = Object.keys(P).map(id => ({ name: id, ...D.projectStats[id] })).sort((a, b) => (P[a.name].status !== 'active') - (P[b.name].status !== 'active'));
 const todos = tracked.flatMap(r => P[r.name].todos);
 const mine = t => t.who === 'you';
 const STATUS = { idea: t('status.idea'), active: t('status.active'), paused: t('status.paused'), done: t('status.done'), dropped: t('status.dropped') };
@@ -195,10 +196,13 @@ mod('kpi', 'overview', t('kpi.title'), 12, () => el('div', { class: 'kpis' }, [
 ].map(([n, label]) => { const b = el('b', {}, '0'); countUp(b, n); return el('div', { class: 'kpi' }, b, el('span', {}, label)); })));
 
 mod('activity', 'overview', t('activity.title'), 7, () => {
-  const top = [...D.repos].filter(r => sum(r.daily)).sort((a, b) => sum(b.daily) - sum(a.daily));
-  const series = top.slice(0, 3).map((r, i) => ({ name: title(r), daily: r.daily, color: `var(--s${i + 1})` }));
+  // 按项目分组：前 3 个项目各一种颜色，其余项目合一组，未归属的仓库合一组
+  const daily = list => D.days.map((_, i) => sum(list.map(r => r.daily[i])));
+  const top = tracked.filter(p => p.daily && sum(p.daily)).sort((a, b) => sum(b.daily) - sum(a.daily));
+  const series = top.slice(0, 3).map((p, i) => ({ name: title(p), daily: p.daily, color: `var(--s${i + 1})` }));
   const rest = top.slice(3);
-  if (rest.length) series.push({ name: t('activity.other'), daily: D.days.map((_, i) => sum(rest.map(r => r.daily[i]))), color: 'var(--s-other)' });
+  if (rest.length) series.push({ name: t('activity.other'), daily: daily(rest), color: 'var(--s-other)' });
+  if (D.unassigned.some(r => sum(r.daily))) series.push({ name: t('unassigned.title'), daily: daily(D.unassigned), color: 'var(--s4)' });
   const W = 640, H = 240, L = 30, B = 22, n = D.days.length, step = (W - L) / n, bw = step - 6;
   const totals = D.days.map((_, i) => sum(series.map(s => s.daily[i])));
   const max = Math.max(4, Math.ceil(Math.max(...totals) / 20) * 20), y = v => (H - B) * (1 - v / max);
@@ -248,17 +252,18 @@ tracked.forEach(r => mod('p:' + r.name, 'projects', title(r), 6, () => {
       el('div', {}, el('div', { class: 'sub' }, p.tagline), el('span', { class: 'tag' + (p.status === 'active' ? '' : ' paused') }, STATUS[p.status]))),
     p.milestones.length ? [steps, el('div', { class: 'sub' }, next ? t('milestone.next', { name: next.name }) : t('milestone.allDone'))] : null,
     el('div', { class: 'stats', style: 'margin-top:14px' },
-      el('span', {}, t('stat.last') + ' ', el('b', {}, ago(r.last))),
-      el('span', {}, t('stat.commits') + ' ', el('b', {}, fmt(sum(r.daily)))),
-      el('span', {}, t('stat.unpushed') + ' ', el('b', {}, r.ahead == null ? t('noRemote') : fmt(r.ahead))),
-      el('span', {}, t('stat.dirty') + ' ', el('b', {}, fmt(r.dirty)))),
+      // 没关联仓库的项目只有最后活动（来自普通文件夹），其余数字为空
+      el('span', {}, t('stat.lastActivity') + ' ', el('b', {}, r.last ? ago(r.last) : '—')),
+      el('span', {}, t('stat.commits') + ' ', el('b', {}, r.daily ? fmt(sum(r.daily)) : '—')),
+      el('span', {}, t('stat.unpushed') + ' ', el('b', {}, r.ahead != null ? fmt(r.ahead) : r.repos.length ? t('noRemote') : '—')),
+      el('span', {}, t('stat.dirty') + ' ', el('b', {}, r.dirty == null ? '—' : fmt(r.dirty)))),
     p.blockers.length ? el('div', { class: 'blockers' }, el('h4', {}, t('blockers')), el('ul', {}, p.blockers.map(b => el('li', {}, b)))) : null,
     you.length ? [el('h4', {}, t('todos.yours', { n: fmt(you.length) })), todoList(you, 'var(--s2)')] : null,
     ai.length ? [el('h4', {}, t('todos.claude', { n: fmt(ai.length) })), todoList(ai, 'var(--s1)')] : null];
 }));
 
 mod('dirty', 'repos', t('dirty.title'), 5, () => {
-  const list = D.repos.filter(r => r.dirty && !P[r.name]).sort((a, b) => b.dirty - a.dirty), max = list[0]?.dirty || 1;
+  const list = D.unassigned.filter(r => r.dirty).sort((a, b) => b.dirty - a.dirty), max = list[0]?.dirty || 1;
   return el('div', { class: 'rows' }, list.map((r, i) => {
     const bar = el('div', {}, el('div', { class: 'bar growX', style: `--d:${i};width:${r.dirty / max * 100}%` }));
     hover(bar, t('dirty.tip', { path: r.path, n: fmt(r.dirty), branch: r.branch || '—' }));
@@ -267,10 +272,19 @@ mod('dirty', 'repos', t('dirty.title'), 5, () => {
 });
 
 mod('table', 'repos', t('table.title'), 7, () => el('table', {},
-  el('tr', {}, ['col.repo', 'col.branch', 'stat.last', 'col.commits', 'stat.unpushed', 'col.dirty'].map((k, i) => el('th', { class: i > 2 ? 'n' : '' }, t(k)))),
+  el('tr', {}, ['col.repo', 'col.project', 'col.branch', 'stat.last', 'col.commits', 'stat.unpushed', 'col.dirty'].map((k, i) => el('th', { class: i > 3 ? 'n' : '' }, t(k)))),
   D.repos.map(r => el('tr', {},
-    el('td', {}, title(r), el('div', { class: 'sub' }, r.path)), el('td', {}, r.branch || '—'), el('td', {}, ago(r.last)),
+    el('td', {}, r.name, el('div', { class: 'sub' }, r.path)), el('td', {}, r.projects.map(id => P[id].title).join(', ') || '—'),
+    el('td', {}, r.branch || '—'), el('td', {}, ago(r.last)),
     el('td', { class: 'n' }, fmt(sum(r.daily))), el('td', { class: 'n' }, r.ahead == null ? t('noRemote') : fmt(r.ahead)), el('td', { class: 'n' }, fmt(r.dirty))))));
+
+// 自己的、但没被任何项目关联的仓库：可能是漏管的东西
+mod('unassigned', 'repos', t('unassigned.title'), 12, () => D.unassigned.length ? el('table', {},
+  el('tr', {}, ['col.repo', 'col.branch', 'stat.last', 'col.commits', 'col.dirty'].map((k, i) => el('th', { class: i > 2 ? 'n' : '' }, t(k)))),
+  D.unassigned.map(r => el('tr', {},
+    el('td', {}, r.name, el('div', { class: 'sub' }, r.path)), el('td', {}, r.branch || '—'), el('td', {}, ago(r.last)),
+    el('td', { class: 'n' }, fmt(sum(r.daily))), el('td', { class: 'n' }, fmt(r.dirty)))))
+  : el('div', { class: 'sub' }, t('unassigned.empty')));
 
 // origin 属于别人的仓库（下载来参考的），不计入上面任何统计
 mod('others', 'repos', t('others.title'), 12, () => (D.others || []).length ? el('table', {},

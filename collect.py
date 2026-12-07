@@ -163,9 +163,50 @@ def collect(roots):
     repos = []
     for repo in (r for root in roots if root.is_dir() for r in find_repos(root)):
         common = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir") or str(repo)
-        repos.append(scan(repo, count_commits=common not in seen))
+        repos.append({**scan(repo, count_commits=common not in seen), "gitDir": common})
         seen.add(common)
     return repos
+
+
+def same_path(p):
+    """比较路径用：展开 ~、转绝对路径；Windows 上不分大小写和斜杠方向。"""
+    return os.path.normcase(os.path.abspath(os.path.expanduser(p)))
+
+
+def folder_last(path):
+    """普通文件夹里最新的文件修改日期（跳过隐藏文件夹和 SKIP_DIRS）；文件夹不存在或没有文件返回 None。"""
+    newest = None
+    for top, dirs, files in os.walk(os.path.expanduser(path)):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
+        for f in files:
+            try:
+                newest = max(newest or 0, os.path.getmtime(os.path.join(top, f)))
+            except OSError:  # 扫描途中被删掉的文件
+                pass
+    return datetime.date.fromtimestamp(newest).isoformat() if newest else None
+
+
+def link(projects, repos, owners):
+    """归属：项目按关联路径认领扫描到的仓库（同一个 git 目录的 worktree 整组认领）。返回页面用的三组和每个项目的汇总数字。"""
+    mine, others = split_by_owner(repos, owners)
+    git_dir = {same_path(r["path"]): r["gitDir"] for r in mine}
+    claimed = {pid: {git_dir[same_path(p)] for p in proj["paths"] if same_path(p) in git_dir} for pid, proj in projects.items()}
+    scanned = {same_path(r["path"]) for r in repos}
+    mine = [{**r, "projects": [pid for pid, dirs in claimed.items() if r["gitDir"] in dirs]} for r in mine]
+    stats = {}
+    for pid, dirs in claimed.items():
+        linked = [r for r in mine if r["gitDir"] in dirs]
+        aheads = [r["ahead"] for r in linked if r["ahead"] is not None]
+        # 没被扫描到的路径当普通文件夹：只用文件修改时间算最后活动；别人的仓库被关联了也不算
+        folders = [folder_last(p) for p in projects[pid]["paths"] if same_path(p) not in scanned]
+        stats[pid] = {
+            "repos": [r["path"] for r in linked],
+            "daily": [sum(day) for day in zip(*(r["daily"] for r in linked))] if linked else None,
+            "dirty": sum(r["dirty"] for r in linked) if linked else None,
+            "ahead": sum(aheads) if aheads else None,
+            "last": max([r["last"] for r in linked if r["last"]] + [d for d in folders if d], default=None),
+        }
+    return {"projectStats": stats, "repos": mine, "unassigned": [r for r in mine if not r["projects"]], "others": others}
 
 
 def remote_owner(url):
@@ -213,9 +254,9 @@ def fake_repos(notes):
             "name": name, "path": f"~/code/{name}", "branch": "main",
             "last": (today - datetime.timedelta(0 if tracked else 40 * i)).isoformat(), "lastSubject": "",
             "dirty": rnd.randint(0, 6) if tracked else rnd.randint(3, 80),
-            "ahead": rnd.randint(0, 12) if tracked else None, "daily": daily, "owner": None,
+            "ahead": rnd.randint(0, 12) if tracked else None, "daily": daily, "owner": None, "gitDir": f"~/code/{name}/.git",
         })
-    repos.append({**repos[-1], "name": "someone-elses-lib", "path": "~/code/someone-elses-lib", "owner": "someone",
+    repos.append({**repos[-1], "name": "someone-elses-lib", "path": "~/code/someone-elses-lib", "owner": "someone", "gitDir": "~/code/someone-elses-lib/.git",
                   "daily": [rnd.choice([0, 3, 8]) for _ in range(DAYS)]})
     return repos
 
@@ -243,14 +284,14 @@ def main():
         updated = datetime.date.fromtimestamp((data_dir / PROJECTS).stat().st_mtime).isoformat()
         out = data_dir / "index.html"
     repos.sort(key=lambda r: r["last"] or "", reverse=True)
-    repos, others = split_by_owner(repos, settings["owners"])
+    groups = link(projects, repos, settings["owners"])
+    repos, others = groups["repos"], groups["others"]
     data = {
         "generated": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
         "updated": updated,
         "imported": imported,
         "days": [(today - datetime.timedelta(d)).isoformat() for d in range(DAYS - 1, -1, -1)],
-        "repos": repos,
-        "others": others,
+        **groups,  # projectStats / repos / unassigned / others
         "settings": settings,
         "projects": projects,
         "events": events,
@@ -262,7 +303,7 @@ def main():
     template = (HERE / "template.html").read_text(encoding="utf-8")
     assert "/*DATA*/null" in template and "/*STRINGS*/null" in template
     write_atomic(out, template.replace("/*STRINGS*/null", strings).replace("/*DATA*/null", payload))
-    print(f"{out}：{len(repos)} 个仓库，{sum(sum(r['daily']) for r in repos)} 个近 {DAYS} 天提交；另有 {len(others)} 个别人的仓库不计入统计")
+    print(f"{out}：{len(repos)} 个仓库，{sum(sum(r['daily']) for r in repos)} 个近 {DAYS} 天提交；其中 {len(groups['unassigned'])} 个不属于任何项目；另有 {len(others)} 个别人的仓库不计入统计")
 
 
 if __name__ == "__main__":
