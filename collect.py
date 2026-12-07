@@ -126,10 +126,11 @@ def main():
     assert all(len(r["daily"]) == DAYS for r in repos + others)
     # 数据直接写进网页，单个文件就能打开（file:// 读不了旁边的 js 文件）
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+    strings = (HERE / "strings.json").read_text(encoding="utf-8").replace("</", "<\\/")  # 界面文案表
     template = (HERE / "template.html").read_text(encoding="utf-8")
-    assert "/*DATA*/null" in template
+    assert "/*DATA*/null" in template and "/*STRINGS*/null" in template
     out = HERE / ("demo.html" if demo else "index.html")
-    out.write_text(template.replace("/*DATA*/null", payload), encoding="utf-8")
+    out.write_text(template.replace("/*STRINGS*/null", strings).replace("/*DATA*/null", payload), encoding="utf-8")
     print(f"{out.name}：{len(repos)} 个仓库，{sum(sum(r['daily']) for r in repos)} 个近 {DAYS} 天提交；另有 {len(others)} 个别人的仓库不计入统计")
 
 
