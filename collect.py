@@ -128,6 +128,9 @@ def load_data(data_dir):
         projects[pid] = {"title": pid, **DEFAULT_PROJECT, **p}
         if projects[pid]["status"] not in STATUSES:
             raise ValueError(f"{PROJECTS}：项目 {pid} 的 status 是 {p['status']!r}，只能是 {' / '.join(STATUSES)}")
+        paths = projects[pid]["paths"]
+        if not isinstance(paths, list) or not all(isinstance(x, str) for x in paths):
+            raise ValueError(f"{PROJECTS}：项目 {pid} 的 paths 是 {paths!r}，必须是路径字符串的列表，如 [\"D:/Dev/x\"]")
     events = []
     for n, line in enumerate((data_dir / EVENTS).read_bytes().splitlines(), 1):  # 逐行解码：手写追加的某行不是 UTF-8 也只跳过这一行
         if not line.strip():
