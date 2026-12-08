@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: done
 
 # 项目全景 v0.4.0：让看板回答“现在该推进什么、什么卡住了”
 

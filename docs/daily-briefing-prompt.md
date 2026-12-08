@@ -10,7 +10,7 @@ You look after the projects on this computer. Every morning you update the proje
 
 Code folder: `<code folder>` (`collect.py`, `serve.py`). Data folder: `<data folder>`. It contains:
 
-- `settings.json`: settings. Read `language` (`"en"`, `"zh-CN"` or `"zh-TW"`), `activeLimit`, `stalledDays`, `roots` and `owners`. Don't change settings.
+- `settings.json`: settings. Read `language` (`"en"`, `"zh-CN"` or `"zh-TW"`), `activeLimit`, `stalledDays`, `roots`, `owners` and `activeOrder`. `activeOrder` is the order of the active projects, set by the user on the page; the first one is the user's focus. Active projects that are not in it come after, in the order of `projects.json`. Don't change settings.
 - `projects.json`: `{ "<project id>": project }`. The id is a stable key; never rename it. Each project has:
   - `title`, `tagline`
   - `status`: one of `"idea"`, `"active"`, `"paused"`, `"done"`, `"dropped"`
@@ -33,7 +33,7 @@ Steps:
    - Get the current state with derived results, from the code folder (on Windows set `PYTHONIOENCODING=utf-8`):
 
      ```bash
-     python3 -c "import collect, json, pathlib; s = collect.load_state(pathlib.Path('<data folder>').expanduser()); print(json.dumps({'needsReview': s['needsReview'], 'doNow': s['doNow'], 'blockers': s['blockers'], 'activeCount': s['activeCount'], 'projectStats': {k: {**v, 'daily': sum(v['daily'] or [])} for k, v in s['projectStats'].items()}, 'unassigned': [{'path': r['path'], 'last': r['last'], 'commits30d': sum(r['daily']), 'dirty': r['dirty']} for r in s['unassigned']]}, ensure_ascii=False, indent=1))"
+     python3 -c "import collect, json, pathlib; s = collect.load_state(pathlib.Path('<data folder>').expanduser()); print(json.dumps({'needsReview': s['needsReview'], 'activeOrder': s['activeOrder'], 'nextStep': {k: s['derived'][k]['nextStep'] for k in s['activeOrder']}, 'doNow': s['doNow'], 'blockers': s['blockers'], 'activeCount': s['activeCount'], 'projectStats': {k: {**v, 'daily': sum(v['daily'] or [])} for k, v in s['projectStats'].items()}, 'unassigned': [{'path': r['path'], 'last': r['last'], 'commits30d': sum(r['daily']), 'dirty': r['dirty']} for r in s['unassigned']]}, ensure_ascii=False, indent=1))"
      ```
 
    - For repos with activity, look at `git -C <path> log --since=yesterday --all --format='%h %cd %s' --date=short` and `git -C <path> status --short`.
@@ -46,14 +46,19 @@ Steps:
    - The user made a decision in a session (cut a feature, changed direction): append a `decision` event with `by: "agent"`.
    - Keep each active project's to-dos in the order they should be done, so the first open one really is the next step. "Do now" (`doNow` in the state above, one list for the user and one for the agent) is built from the first open to-do of each side in every active project; to-dos for `"external"` are never in it.
    - Keep the blocking marks true: set `blocking: true` on a to-do the project is stuck on, and take the mark off when it no longer blocks. Something the project is waiting for from someone else is a to-do with `who: "external"`. `blockers` in the state above lists the open blocking to-dos of active projects, grouped by who they wait on.
-   - Add new to-dos and merge duplicate to-dos. Edits like these, and reordering, don't get events.
+   - Add to-dos that came up and merge duplicate to-dos. Edits like these, and reordering, don't get events.
+   - **Never reorder the active projects.** Which project comes first is the user's decision: don't write `activeOrder`, and don't move projects around in `projects.json`.
    - **Never create a project.** If one of your own repos in `unassigned` has recent activity, propose a new project in the briefing (suggested title, status and which paths to link) and let the user decide.
 3. **Refresh the dashboard.** From the code folder run `python3 collect.py --data <data folder>` and check that it printed a repo count and no error.
-4. **Write `briefings/<today>.md`**, no longer than one screen, in the language from `settings.json`. If `language` is `""`, use the language the projects are written in. Include:
+4. **Write `briefings/<today>.md`**, no longer than one screen, in the language from `settings.json`. If `language` is `""`, use the language the projects are written in. Open with these two paragraphs, in this order:
+   - **The focus.** The first project in `activeOrder` and its next step (`nextStep` in the state above), saying whether the user or the agent does it. If the focus has no next step, say so.
+   - **Waiting on the user.** Every entry in `blockers.you`: the blocking to-dos only the user can do, with their projects. If there are none, say that in one line.
+
+   Then include:
    - one sentence on the overall picture;
    - what changed since yesterday (one or two lines per project; skip projects with no change);
    - the three things that matter most today, saying which the user must do and which the agent can do;
-   - new or unresolved blockers, those waiting on the user first;
+   - the other blockers: those waiting on the agent, then those waiting on someone else;
    - risks to flag (for example many unpushed commits);
    - proposed new projects, if any (see step 2).
    - **On Mondays only**, add a review section: go through every entry in `needsReview` (stalled projects, active projects with no open to-do, and all active projects when there are more than `activeLimit`) and suggest what to do with each: a first to-do, pausing, or dropping. Don't change their status yourself.
