@@ -138,14 +138,14 @@ class LinkTest(unittest.TestCase):
 
         stats = self.link({"book": {"paths": [str(notes)]}})["projectStats"]["book"]
 
-        self.assertEqual(stats, {"repos": [], "daily": None, "dirty": None, "ahead": None, "last": "2026-03-04"})
+        self.assertEqual(stats, {"repos": [], "folders": [str(notes)], "daily": None, "dirty": None, "ahead": None, "last": "2026-03-04"})
 
     def test_project_without_paths_has_empty_numbers(self):
         new_repo(self.root / "web")
 
         stats = self.link({"idea": {"paths": []}})["projectStats"]["idea"]
 
-        self.assertEqual(stats, {"repos": [], "daily": None, "dirty": None, "ahead": None, "last": None})
+        self.assertEqual(stats, {"repos": [], "folders": [], "daily": None, "dirty": None, "ahead": None, "last": None})
 
     def test_unlinked_own_repos_are_unassigned_and_others_repos_stay_separate(self):
         new_repo(self.root / "mine")
@@ -158,6 +158,41 @@ class LinkTest(unittest.TestCase):
         self.assertEqual([r["name"] for r in groups["unassigned"]], ["loose"])
         self.assertEqual([r["name"] for r in groups["others"]], ["lib"])
         self.assertEqual(sum(groups["projectStats"]["p"]["daily"]), 1)  # 别人的仓库即使被关联也不计入
+
+    def test_repo_groups_merge_worktrees_and_mark_others(self):
+        """collect.py --repos 给 agent 的事实：一组 worktree 一条，提交只算一次，别人的仓库标出来。"""
+        app = new_repo(self.root / "app", 2)
+        sh(app, "worktree", "add", "-q", str(self.root / "app-wt"), "-b", "wt")
+        new_repo(self.root / "loose")
+        lib = new_repo(self.root / "lib")
+        sh(lib, "remote", "add", "origin", "https://github.com/someone/lib.git")
+
+        groups = collect.repo_groups(self.link({"p": {"paths": [str(app)]}}, owners=["me"]))
+
+        by_name = {g["name"]: g for g in groups}
+        self.assertEqual(set(by_name), {"app", "loose", "lib"})
+        self.assertEqual([pathlib.Path(x).name for x in by_name["app"]["paths"]], ["app", "app-wt"])
+        self.assertEqual(by_name["app"]["commits30"], 2)
+        self.assertEqual(by_name["app"]["projects"], ["p"])
+        self.assertEqual((by_name["loose"]["mine"], by_name["loose"]["projects"]), (True, []))
+        self.assertEqual((by_name["lib"]["mine"], by_name["lib"]["owner"]), (False, "someone"))
+        self.assertEqual(by_name["app"]["last"], collect.datetime.date.today().isoformat())
+
+    def test_repo_groups_put_the_main_worktree_first_even_when_another_is_newer(self):
+        """agent 只关联 paths[0]：它得是主 worktree，临时的 feature worktree 删掉后项目还认得这个仓库。"""
+        app = self.root / "app"
+        app.mkdir()
+        sh(app, "init", "-q")
+        old = {**os.environ, "GIT_COMMITTER_DATE": "2026-01-01T12:00:00", "GIT_AUTHOR_DATE": "2026-01-01T12:00:00"}
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "old"], cwd=app, env=old, check=True)
+        sh(app, "worktree", "add", "-q", str(self.root / "a-feature"), "-b", "feat")
+        commit(self.root / "a-feature", "today")
+
+        [group] = collect.repo_groups(self.link({}))
+
+        self.assertEqual(group["name"], "app")
+        self.assertEqual([pathlib.Path(x).name for x in group["paths"]], ["app", "a-feature"])
+        self.assertEqual(group["last"], collect.datetime.date.today().isoformat())
 
 
 if __name__ == "__main__":

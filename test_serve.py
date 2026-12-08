@@ -304,6 +304,140 @@ class ServerTest(unittest.TestCase):
                 _, body = self.request("/api/action", {"type": "statusChange", "project": "fern", "status": "active"})
                 self.assertEqual(body["state"]["activeOrder"], ["reed", "moss", "fern"])
 
+    # ---------- 项目和里程碑的增删改（docs/adr/0006） ----------
+
+    def act(self, **action):
+        return self.request("/api/action", action)
+
+    def saved(self):
+        return json.loads((self.data / "projects.json").read_text(encoding="utf-8"))
+
+    def git_repo(self, name):
+        path = self.tmp / "code" / name
+        path.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q"], cwd=path, check=True)
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "c"], cwd=path, check=True)
+        return path
+
+    def test_creating_a_project_gives_it_a_stable_id_and_records_an_event(self):
+        status, body = self.act(type="projectCreate", title=" Cat Shop ", tagline="卖猫粮")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["state"]["projects"]["cat-shop"]["title"], "Cat Shop")
+        self.assertEqual(self.saved()["cat-shop"], {"title": "Cat Shop", "tagline": "卖猫粮", "status": "idea", "paths": [], "milestones": [], "todos": []})
+        self.act(type="projectCreate", title="Cat shop")
+        self.act(type="projectCreate", title="生命测试", status="paused")
+        ids = list(self.saved())
+        self.assertEqual(ids[:3], ["moss", "cat-shop", "cat-shop-2"])
+        self.assertRegex(ids[3], r"^p-[0-9a-f]{6}$")  # 中文名称也能生成 id
+        self.assertEqual(self.saved()[ids[3]]["status"], "paused")
+        self.assertEqual(self.strip_at(self.events())[0], {"project": "cat-shop", "by": "you", "type": "projectCreated", "text": "Cat Shop"})
+
+    def test_creating_a_project_from_a_repo_links_it(self):
+        repo = self.git_repo("cat")
+        status, body = self.act(type="projectCreate", title="cat", paths=[str(repo)], status="active")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["state"]["projects"]["cat"]["paths"], [str(repo)])
+        self.assertEqual(body["state"]["unassigned"], [])
+        self.assertEqual(body["state"]["activeOrder"], ["moss", "cat"])
+
+    def test_renaming_records_an_event_and_editing_the_tagline_does_not(self):
+        self.act(type="projectEdit", project="moss", tagline="一句话")
+        self.assertEqual(self.events(), [])
+        status, body = self.act(type="projectEdit", project="moss", title="Moss 2")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.saved()["moss"]["title"], "Moss 2")
+        self.assertEqual(self.saved()["moss"]["tagline"], "一句话")
+        self.assertEqual(self.strip_at(self.events()), [{"project": "moss", "by": "you", "type": "projectRenamed", "from": "Moss", "to": "Moss 2"}])
+
+    def test_deleting_a_project_frees_its_repos_and_keeps_its_events(self):
+        repo = self.git_repo("moss")
+        self.act(type="pathAdd", project="moss", path=str(repo))
+        self.act(type="decision", project="moss", text="先做移动端")
+        self.act(type="projectOrder", order=["moss"])
+        status, body = self.act(type="projectDelete", project="moss")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.saved(), {})
+        self.assertEqual([r["name"] for r in body["state"]["unassigned"]], ["moss"])
+        self.assertEqual(body["state"]["settings"]["activeOrder"], [])
+        self.assertEqual([e["type"] for e in self.events()], ["pathLinked", "decision", "projectDeleted"])
+        self.assertEqual(self.events()[-1]["text"], "Moss")
+
+    def test_linking_a_repo_moves_its_whole_worktree_group_from_another_project(self):
+        app = self.git_repo("app")
+        wt = self.tmp / "code" / "app-wt"
+        subprocess.run(["git", "worktree", "add", "-q", str(wt), "-b", "wt"], cwd=app, check=True)
+        self.act(type="projectCreate", title="Other", paths=[str(app)])
+        status, body = self.act(type="pathAdd", project="moss", path=str(wt))
+        self.assertEqual(status, 200)
+        self.assertEqual(self.saved()["other"]["paths"], [])
+        self.assertEqual(self.saved()["moss"]["paths"], [str(wt)])
+        self.assertEqual({r["name"]: r["projects"] for r in body["state"]["repos"]}, {"app": ["moss"], "app-wt": ["moss"]})
+        moves = [(e["project"], e["type"]) for e in self.events()[1:]]
+        self.assertEqual(moves, [("other", "pathUnlinked"), ("moss", "pathLinked")])
+
+    def test_unlinking_a_path(self):
+        folder = self.tmp / "notes"
+        folder.mkdir()
+        self.act(type="pathAdd", project="moss", path=str(folder))
+        status, _ = self.act(type="pathRemove", project="moss", path=str(folder))
+        self.assertEqual(status, 200)
+        self.assertEqual(self.saved()["moss"]["paths"], [])
+        self.assertEqual([(e["type"], e["text"]) for e in self.events()], [("pathLinked", str(folder)), ("pathUnlinked", str(folder))])
+
+    def test_milestones_can_be_added_renamed_and_removed(self):
+        self.act(type="milestoneAdd", project="moss", name="内测")
+        self.act(type="milestoneAdd", project="moss", name="上架")
+        self.act(type="milestoneRename", project="moss", name="内测", to="公测")
+        self.act(type="milestoneDelete", project="moss", name="上架")
+        self.assertEqual(self.saved()["moss"]["milestones"], [{"name": "公测", "done": False}])
+        self.assertEqual(self.strip_at(self.events()), [
+            {"project": "moss", "by": "you", "type": "milestoneAdded", "text": "内测"},
+            {"project": "moss", "by": "you", "type": "milestoneAdded", "text": "上架"},
+            {"project": "moss", "by": "you", "type": "milestoneRenamed", "from": "内测", "to": "公测"},
+            {"project": "moss", "by": "you", "type": "milestoneRemoved", "text": "上架"},
+        ])
+
+    def test_a_recreated_project_does_not_inherit_the_deleted_ones_timeline(self):
+        self.act(type="projectCreate", title="Docs")
+        self.act(type="projectDelete", project="docs")
+        status, body = self.act(type="projectCreate", title="Docs")
+        self.assertEqual(status, 200)
+        self.assertEqual(list(self.saved()), ["moss", "docs-2"])
+        self.assertEqual(body["state"]["derived"]["docs-2"]["latestEvent"]["type"], "projectCreated")
+
+    def test_linking_a_folder_inside_a_repo_leaves_the_repo_where_it_is(self):
+        mono = self.git_repo("mono")
+        (mono / "docs").mkdir()
+        self.act(type="pathAdd", project="moss", path=str(mono))
+        status, _ = self.act(type="projectCreate", title="Docs", paths=[str(mono / "docs")])
+        self.assertEqual(status, 200)
+        self.assertEqual(self.saved()["moss"]["paths"], [str(mono)])
+        self.assertNotIn("pathUnlinked", [e["type"] for e in self.events()])
+
+    def test_invalid_project_edits_are_refused_and_change_nothing(self):
+        self.act(type="milestoneAdd", project="moss", name="内测")
+        before = self.files()
+        for body, code in [
+            ({"type": "projectCreate", "title": "  "}, "emptyText"),
+            ({"type": "projectCreate", "title": "x", "status": "stalled"}, "badStatus"),
+            ({"type": "projectCreate", "title": "x", "paths": "D:/x"}, "badRequest"),
+            ({"type": "projectCreate", "title": "x", "paths": [str(self.tmp / "nope")]}, "badFolder"),
+            ({"type": "projectEdit", "project": "moss", "title": " "}, "emptyText"),
+            ({"type": "projectEdit", "project": "nope", "title": "x"}, "unknownProject"),
+            ({"type": "projectDelete", "project": "nope"}, "unknownProject"),
+            ({"type": "pathAdd", "project": "moss", "path": str(self.tmp / "nope")}, "badFolder"),
+            ({"type": "pathRemove", "project": "moss", "path": "D:/never-linked"}, "unknownItem"),
+            ({"type": "milestoneAdd", "project": "moss", "name": "内测"}, "duplicateItem"),
+            ({"type": "milestoneAdd", "project": "moss", "name": ""}, "emptyText"),
+            ({"type": "milestoneRename", "project": "moss", "name": "没有", "to": "x"}, "unknownItem"),
+            ({"type": "milestoneRename", "project": "moss", "name": "内测", "to": " "}, "emptyText"),
+            ({"type": "milestoneDelete", "project": "moss", "name": "没有"}, "unknownItem"),
+        ]:
+            with self.subTest(body=body):
+                self.assertEqual(self.request("/api/action", body)[0], 400)
+                self.assertEqual(self.request("/api/action", body)[1]["error"], code)
+        self.assertEqual(self.files(), before)
+
     def test_decision_records_event_with_optional_reason(self):
         before = self.project()
         self.assertEqual(self.request("/api/action", {"type": "decision", "project": "moss", "text": "砍掉安卓版", "reason": "没人用"})[0], 200)

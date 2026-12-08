@@ -11,15 +11,19 @@
   GET  /            看板页面，可以编辑；用上次的扫描结果马上回（数据里带 stale），页面随后自己请求 /api/state 拿新的
   GET  /api/state   完整状态：设置、项目、事件、扫描结果，和静态网页里的数据一样；重新扫描仓库
   POST /api/action  执行一个操作，请求体是 JSON；成功返回 {"state": 完整状态}，失败返回 400 和 {"error": 错误代码}（去掉的 setNextStep、nextStepDone 是 nextStepRemoved）；请求体超过 1 MB 返回 413
-                    操作有：settings、statusChange、decision、todoDone、milestoneDone、todoAdd、todoMove、todoBlocking、projectOrder，格式见各自的函数
+                    操作有：settings、statusChange、decision、todoDone、milestoneDone、todoAdd、todoMove、todoBlocking、projectOrder、
+                    projectCreate、projectEdit、projectDelete、pathAdd、pathRemove、milestoneAdd、milestoneRename、milestoneDelete，格式见各自的函数
                     扫描结果用上次的：操作只改项目和事件，不用每点一下都等几秒扫描；改了扫描的文件夹或账号时才重新扫描
   POST /api/check-updates  检查更新，请求体 {"auto": 可选布尔}；返回和 /api/action 一样。联网失败也是 200，结果里 ok 为 false
 """
 import argparse
 import datetime
+import itertools
 import json
 import os
 import pathlib
+import re
+import secrets
 import sys
 import threading
 import urllib.parse
@@ -195,6 +199,161 @@ def settings(data_dir, action):
     return any(k in changes and changes[k] != old[k] for k in ("roots", "owners"))
 
 
+# ---------- 项目和里程碑的增删改（docs/adr/0006）：都记成事件，好让 agent 第二天看到你纠正了什么 ----------
+
+def project_id(title, taken):
+    """从名称生成项目 id：英文和数字转成小写连字符，重名加 -2、-3；名称里没有英文和数字（比如中文）就用 p- 加 6 位随机十六进制。
+    id 生成后不再改变（改名不影响它）。"""
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or f"p-{secrets.token_hex(3)}"
+    names = (f"{slug}-{n}" if n > 1 else slug for n in itertools.count(1))
+    return next(n for n in names if n not in taken)
+
+
+def checked_paths(paths):
+    """要关联的路径：字符串列表，每个都是存在的文件夹。"""
+    paths = str_list(paths)
+    for path in paths:
+        if not pathlib.Path(path).expanduser().is_dir():
+            raise ActionError("badFolder", path)
+    return paths
+
+
+def repo_key(path):
+    """同一组 worktree 共用的 git 目录；不是仓库的普通文件夹用它自己的路径。一个仓库只能属于一个项目，按它来认。
+    只有仓库或 worktree 的根（和 collect.find_repos 的判断一样：里面有 .git）才算仓库：仓库里的子文件夹是普通文件夹，关联它不会把整个仓库抢过来。"""
+    p = pathlib.Path(path).expanduser()
+    git_dir = collect.git(p, "rev-parse", "--path-format=absolute", "--git-common-dir") if (p / ".git").exists() else ""
+    return collect.same_path(git_dir or path)
+
+
+def take_paths(data_dir, projects, pid, paths):
+    """把 paths（连同它们所在的整组 worktree）从别的项目里拿走，每拿走一条给原项目记一条 pathUnlinked。返回拿走之后的全部项目，不写盘。"""
+    keys = {repo_key(p) for p in paths}
+    for other, proj in projects.items():
+        lost = [p for p in proj["paths"] if other != pid and repo_key(p) in keys] if keys else []
+        if lost:
+            projects = {**projects, other: {**proj, "paths": [p for p in proj["paths"] if p not in lost]}}
+            for p in lost:
+                record(data_dir, other, "pathUnlinked", text=p)
+    return projects
+
+
+def project_create(data_dir, action):
+    """新建项目：{"type": "projectCreate", "title": 名称, "tagline": 可选, "status": 可选，默认 "idea", "paths": 可选，关联的路径列表}。
+    路径已经属于别的项目的，从那个项目移过来。新建的进行中项目排在进行中的最后。"""
+    settings, projects, events = collect.load_data(data_dir)
+    title, tagline = action.get("title", ""), action.get("tagline", "")
+    if not isinstance(title, str) or not isinstance(tagline, str):
+        raise ActionError("badRequest")
+    if not title.strip():
+        raise ActionError("emptyText")
+    status = action.get("status", "idea")
+    if status not in collect.STATUSES:
+        raise ActionError("badStatus")
+    paths = checked_paths(action.get("paths", []))
+    # 删掉的项目的事件还在 events.jsonl 里：它们的 id 也不能再用，否则旧时间线会挂到新项目上
+    pid = project_id(title.strip(), {*projects, *(e["project"] for e in events)})
+    projects = take_paths(data_dir, projects, pid, paths)
+    project = {"title": title.strip(), **collect.DEFAULT_PROJECT, "tagline": tagline.strip(), "status": status, "paths": paths}
+    collect.save_projects(data_dir, {**projects, pid: project})
+    if status == "active":
+        collect.save_settings(data_dir, {**settings, "activeOrder": [*collect.active_order(settings, projects), pid]})
+    record(data_dir, pid, "projectCreated", text=project["title"])
+
+
+def project_edit(data_dir, action):
+    """改名称或简介：{"type": "projectEdit", "project": id, "title": 可选, "tagline": 可选}。改名记一条 projectRenamed，改简介不记。"""
+    projects, pid = read_project_action(data_dir, action)
+    changes = {k: action[k] for k in ("title", "tagline") if k in action}
+    if not all(isinstance(v, str) for v in changes.values()):
+        raise ActionError("badRequest")
+    changes = {k: v.strip() for k, v in changes.items()}
+    if changes.get("title") == "":
+        raise ActionError("emptyText")
+    old = projects[pid]["title"]
+    save(data_dir, projects, pid, **changes)
+    if changes.get("title", old) != old:
+        record(data_dir, pid, "projectRenamed", **{"from": old, "to": changes["title"]})
+
+
+def project_delete(data_dir, action):
+    """删除项目：{"type": "projectDelete", "project": id}。用来纠正建错或重复的项目（“不做了”用放弃）。
+    它原有的事件留在 events.jsonl 里，再记一条 projectDeleted；关联的仓库回到未归属。"""
+    projects, pid = read_project_action(data_dir, action)
+    settings = collect.load_data(data_dir)[0]
+    collect.save_projects(data_dir, {k: v for k, v in projects.items() if k != pid})
+    collect.save_settings(data_dir, {**settings, "activeOrder": [x for x in settings["activeOrder"] if x != pid]})
+    record(data_dir, pid, "projectDeleted", text=projects[pid]["title"])
+
+
+def path_add(data_dir, action):
+    """关联一个仓库或文件夹：{"type": "pathAdd", "project": id, "path": 路径}。它（连同整组 worktree）原来属于别的项目的，从那里移过来。"""
+    projects, pid, path = read_project_action(data_dir, action, "path")
+    if not path:
+        raise ActionError("emptyText")
+    checked_paths([path])
+    projects = take_paths(data_dir, projects, pid, [path])
+    if any(collect.same_path(p) == collect.same_path(path) for p in projects[pid]["paths"]):
+        return collect.save_projects(data_dir, projects)  # 已经关联过：只保存从别处移走的结果
+    save(data_dir, projects, pid, paths=[*projects[pid]["paths"], path])
+    record(data_dir, pid, "pathLinked", text=path)
+
+
+def path_remove(data_dir, action):
+    """取消关联：{"type": "pathRemove", "project": id, "path": 路径}。"""
+    projects, pid, path = read_project_action(data_dir, action, "path")
+    paths = projects[pid]["paths"]
+    kept = [p for p in paths if collect.same_path(p) != collect.same_path(path)] if path else paths
+    if kept == paths:
+        raise ActionError("unknownItem")
+    save(data_dir, projects, pid, paths=kept)
+    record(data_dir, pid, "pathUnlinked", text=path)
+
+
+def milestone_index(milestones, name):
+    """名称是 name 的里程碑的序号（完成了的也算）；找不到抛 unknownItem。"""
+    i = next((i for i, m in enumerate(milestones) if m["name"].strip() == name), None) if name else None
+    if i is None:
+        raise ActionError("unknownItem")
+    return i
+
+
+def milestone_add(data_dir, action):
+    """新增里程碑，排在最后：{"type": "milestoneAdd", "project": id, "name": 名称}。不能和已有的同名。"""
+    projects, pid, name = read_project_action(data_dir, action, "name")
+    milestones = projects[pid]["milestones"]
+    if not name:
+        raise ActionError("emptyText")
+    if any(m["name"].strip() == name for m in milestones):
+        raise ActionError("duplicateItem")
+    save(data_dir, projects, pid, milestones=[*milestones, {"name": name, "done": False}])
+    record(data_dir, pid, "milestoneAdded", text=name)
+
+
+def milestone_rename(data_dir, action):
+    """里程碑改名：{"type": "milestoneRename", "project": id, "name": 原名, "to": 新名}。"""
+    projects, pid, name, to = read_project_action(data_dir, action, "name", "to")
+    milestones = projects[pid]["milestones"]
+    i = milestone_index(milestones, name)
+    if not to:
+        raise ActionError("emptyText")
+    if to == name:
+        return
+    if any(m["name"].strip() == to for m in milestones):
+        raise ActionError("duplicateItem")
+    save(data_dir, projects, pid, milestones=[*milestones[:i], {**milestones[i], "name": to}, *milestones[i + 1:]])
+    record(data_dir, pid, "milestoneRenamed", **{"from": name, "to": to})
+
+
+def milestone_delete(data_dir, action):
+    """删除里程碑：{"type": "milestoneDelete", "project": id, "name": 名称}。"""
+    projects, pid, name = read_project_action(data_dir, action, "name")
+    milestones = projects[pid]["milestones"]
+    i = milestone_index(milestones, name)
+    save(data_dir, projects, pid, milestones=[*milestones[:i], *milestones[i + 1:]])
+    record(data_dir, pid, "milestoneRemoved", text=name)
+
+
 def fetch_latest(url):
     """读最新 Release，只取版本号、说明和 zip 链接。请求只是一个 GET，请求头只有固定的 User-Agent 和 Accept，不带任何本机信息。"""
     req = urllib.request.Request(url, headers={"User-Agent": "project-panorama", "Accept": "application/vnd.github+json"})
@@ -234,6 +393,9 @@ ACTIONS = {
     "settings": settings, "statusChange": status_change, "decision": decision,
     "todoAdd": todo_add, "todoMove": todo_move, "todoBlocking": todo_blocking, "projectOrder": project_order,
     "todoDone": check_off("todos", "text", "todoDone"), "milestoneDone": check_off("milestones", "name", "milestoneDone"),
+    "projectCreate": project_create, "projectEdit": project_edit, "projectDelete": project_delete,
+    "pathAdd": path_add, "pathRemove": path_remove,
+    "milestoneAdd": milestone_add, "milestoneRename": milestone_rename, "milestoneDelete": milestone_delete,
 }
 REMOVED = ("setNextStep", "nextStepDone")  # v0.4 去掉的操作：旧页面或旧脚本发来时说清楚原因
 LOCK = threading.Lock()  # 同一个服务里的读写一个一个来（读也可能写回：旧格式转换）；和 agent 同时写时按“后写的覆盖先写的”

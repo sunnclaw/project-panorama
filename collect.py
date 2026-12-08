@@ -4,6 +4,7 @@
 用法：
   python3 collect.py               读 ~/.project-panorama/，在里面生成 index.html
   python3 collect.py --data <路径>  换一个数据文件夹
+  python3 collect.py --repos       只扫描，把仓库按 worktree 组输出成 JSON（agent 首次梳理用）
   python3 collect.py --demo        用 demo.json 里编好的项目、事件和仓库生成 demo.html，不碰你的数据和仓库
 第一次运行时会建好数据文件夹；代码文件夹里有旧的 notes.json 时导入一次，原文件保留。
 """
@@ -21,7 +22,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = pathlib.Path(__file__).parent
-VERSION = "0.4.1"  # 语义化版本；发版时和 changelog.json 最上面那条一起改，再打 tag v<版本号>
+VERSION = "0.5.0"  # 语义化版本；发版时和 changelog.json 最上面那条一起改，再打 tag v<版本号>
 DAYS = 30
 DEPTH = 2  # roots 下面往里找几层仓库
 SKIP_DIRS = {"node_modules", "venv", "__pycache__"}
@@ -29,7 +30,7 @@ SCAN_WORKERS = 16  # 同时扫描的仓库数；线程只是等 git 子进程，
 
 
 # ---------- 数据文件夹（默认 ~/.project-panorama/，--data 可换；见 docs/adr/0001） ----------
-# 这几份文件的格式是对每日简报里的 Claude 公开的契约，改格式要同步改提示词。
+# 这几份文件的格式是对 agent 公开的契约（docs/agent-guide.md、docs/daily-briefing-prompt.md），改格式要同步改这两份说明。
 #
 # settings.json  设置，缺的键用 DEFAULT_SETTINGS 补：
 #   boardName         看板名称，"" = 用当前语言的默认名
@@ -62,9 +63,13 @@ SCAN_WORKERS = 16  # 同时扫描的仓库数；线程只是等 git 子进程，
 #   at       时间，ISO 8601 本地时间，如 "2026-12-07T09:30:00"
 #   by       记录人："you" | "agent"；也可以写 agent 自己的名字，页面照原样显示
 #   type     "statusChange" | "decision" | "milestoneDone" | "todoDone"；旧数据里还有 "nextStepDone"，照常显示，不再产生新的
-#   from/to  只有 statusChange 有：原状态和新状态
-#   text     其余类型的内容：决定、里程碑名或待办的文字
+#            项目本身的变动（docs/adr/0006）："projectCreated" | "projectRenamed" | "projectDeleted" | "pathLinked" | "pathUnlinked"
+#            | "milestoneAdded" | "milestoneRenamed" | "milestoneRemoved"；删掉的项目的事件留着，页面上不再显示
+#   from/to  statusChange、projectRenamed、milestoneRenamed 有：原来的和新的（状态或名称）
+#   text     其余类型的内容：决定、项目名称、路径、里程碑名或待办的文字
 #   reason   可选，原因
+#
+# briefings/YYYY-MM-DD.md  每日梳理写的简报（可选），最新一份显示在总览上
 DATA_DIR = "~/.project-panorama"
 SETTINGS, PROJECTS, EVENTS, PAGE = "settings.json", "projects.json", "events.jsonl", "index.html"
 STATUSES = ("idea", "active", "paused", "done", "dropped")
@@ -334,15 +339,34 @@ def link(projects, repos, owners):
         # 未推送数按 git 目录取一次：同组 worktree 共用提交，按 worktree 相加会重复计算
         aheads = [a for a in {r["gitDir"]: r["groupAhead"] for r in linked}.values() if a is not None]
         # 没被扫描到的路径当普通文件夹：只用文件修改时间算最后活动；别人的仓库被关联了也不算
-        folders = [folder_last(p) for p in projects[pid]["paths"] if same_path(p) not in scanned]
+        folders = [p for p in projects[pid]["paths"] if same_path(p) not in scanned]
         stats[pid] = {
             "repos": [r["path"] for r in linked],
+            "folders": folders,  # 拓扑图里画成文件夹节点
             "daily": [sum(day) for day in zip(*(r["daily"] for r in linked))] if linked else None,
             "dirty": sum(r["dirty"] for r in linked) if linked else None,
             "ahead": sum(aheads) if aheads else None,
-            "last": max([r["last"] for r in linked if r["last"]] + [d for d in folders if d], default=None),
+            "last": max([r["last"] for r in linked if r["last"]] + [d for d in map(folder_last, folders) if d], default=None),
         }
     return {"projectStats": stats, "repos": mine, "unassigned": [r for r in mine if not r["projects"]], "others": others}
+
+
+def repo_groups(groups):
+    """collect.py --repos 的输出：link() 的结果按 git 目录合并，一组 worktree 一条，按最后提交从新到旧。
+    首次梳理时 agent 拿它决定建哪些项目：commits30 只算一次，mine 为假的是别人的仓库。"""
+    merged = {}
+    for r in [*groups["repos"], *groups["others"]]:
+        g = merged.setdefault(r["gitDir"], {"name": r["name"], "paths": [], "owner": r["owner"], "mine": "projects" in r,
+                                            "last": None, "lastSubject": "", "commits30": 0, "projects": r.get("projects", [])})
+        g["paths"].append(r["path"])
+        g["commits30"] += sum(r["daily"])
+        if (r["last"] or "") > (g["last"] or ""):
+            g["last"], g["lastSubject"] = r["last"], r["lastSubject"]
+    for git_dir, g in merged.items():
+        # 主 worktree（它的 .git 就是这一组的 git 目录）排第一、名字也用它：agent 只关联第一个路径，临时的 worktree 删掉后项目照样认得这个仓库
+        g["paths"].sort(key=lambda p: same_path(os.path.join(os.path.expanduser(p), ".git")) != same_path(git_dir))
+        g["name"] = os.path.basename(os.path.normpath(os.path.expanduser(g["paths"][0])))
+    return sorted(merged.values(), key=lambda g: g["last"] or "", reverse=True)
 
 
 def remote_owner(url):
@@ -521,7 +545,14 @@ def load_state(data_dir, imported=False, repos=None):
     settings, projects, events = load_data(data_dir)
     repos = scan_roots(settings["roots"]) if repos is None else repos
     updated = datetime.date.fromtimestamp((data_dir / PROJECTS).stat().st_mtime).isoformat()
-    return build(settings, projects, events, repos, updated, imported)
+    return {**build(settings, projects, events, repos, updated, imported), "briefing": latest_briefing(data_dir)}
+
+
+def latest_briefing(data_dir):
+    """briefings/ 里日期最新的一份 YYYY-MM-DD.md：{"date", "text"}；没有就是 None。每日梳理是可选的，总览上的简报模块只在有简报时出现。"""
+    files = sorted(p for p in (data_dir / "briefings").glob("*.md") if re.fullmatch(r"\d{4}-\d\d-\d\d", p.stem) and p.is_file())
+    # agent 写坏了编码（比如存成 GBK）也不能让整个看板打不开：认不出的字换成 �；-sig 去掉 PowerShell 写的 BOM
+    return {"date": files[-1].stem, "text": files[-1].read_text(encoding="utf-8-sig", errors="replace")} if files else None
 
 
 def render(data):
@@ -539,6 +570,7 @@ def render(data):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--demo", action="store_true")
+    ap.add_argument("--repos", action="store_true", help="只扫描，把仓库按 worktree 组输出成 JSON，给 agent 首次梳理用；不生成网页")
     ap.add_argument("--data", default=DATA_DIR, help=f"数据文件夹，默认 {DATA_DIR}")
     args = ap.parse_args()
     if args.demo:
@@ -552,6 +584,10 @@ def main():
         if imported:
             print(f"已把旧的 {legacy} 导入到 {data_dir}，原文件保留，之后不再读取它。")
         data = load_state(data_dir, imported)
+        if args.repos:
+            sys.stdout.reconfigure(encoding="utf-8")  # 路径里有中文时，Windows 控制台默认编码会把它写坏
+            print(json.dumps(repo_groups(data), ensure_ascii=False, indent=2))
+            return
         out = data_dir / PAGE
         save_page(data_dir, data)
     repos, others = data["repos"], data["others"]

@@ -29,7 +29,9 @@ class StringTableTest(unittest.TestCase):
         """页面用 status.<状态> 和 error.<错误代码> 拼键名，上面的扫描看不到。"""
         serve_py = (HERE / "serve.py").read_text(encoding="utf-8")
         codes = set(re.findall(r'ActionError\("(\w+)"', serve_py)) | {"tooLarge", "dataError"}
-        keys = {f"status.{s}" for s in collect.STATUSES} | {f"error.{c}" for c in codes} | {"language.name"}
+        events = re.search(r"const EVENT = Object\.fromEntries\(\[(.*?)\]\.map", (HERE / "template.html").read_text(encoding="utf-8"), re.S)
+        keys = ({f"status.{s}" for s in collect.STATUSES} | {f"error.{c}" for c in codes} | {"language.name"}
+                | {f"event.{e}" for e in re.findall(r"'(\w+)'", events.group(1))})
         self.assertEqual(keys - set(self.table["en"]), set())
         self.assertEqual(collect.LANGUAGES, tuple(self.table))
 

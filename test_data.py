@@ -32,6 +32,17 @@ class DataFolderTest(unittest.TestCase):
         self.assertEqual(events, [])
         self.assertTrue((self.data / "events.jsonl").exists())
 
+    def test_state_carries_the_latest_briefing(self):
+        collect.init_data(self.data, self.legacy)
+        self.assertIsNone(collect.load_state(self.data, repos=[])["briefing"])
+        (self.data / "briefings").mkdir()
+        (self.data / "briefings" / "2026-12-06.md").write_text("旧的", encoding="utf-8")
+        (self.data / "briefings" / "2026-12-07.md").write_text("# 今天\n先做定价", encoding="utf-8")
+        (self.data / "briefings" / "notes.md").write_text("不是简报", encoding="utf-8")
+        self.assertEqual(collect.load_state(self.data, repos=[])["briefing"], {"date": "2026-12-07", "text": "# 今天\n先做定价"})
+        (self.data / "briefings" / "2026-12-08.md").write_bytes("焦点".encode("gbk"))  # agent 存错了编码：看板照样能打开
+        self.assertEqual(collect.load_state(self.data, repos=[])["briefing"]["date"], "2026-12-08")
+
     def test_event_appended_by_hand_is_read_back(self):
         collect.init_data(self.data, self.legacy)
         event = {"project": "moss", "at": "2026-12-07T09:30:00", "by": "claude", "type": "decision", "text": "先做移动端"}

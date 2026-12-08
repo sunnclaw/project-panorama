@@ -1,6 +1,18 @@
 {
   "en": [
     {
+      "version": "0.5.0",
+      "changes": [
+        "Your agent sets it up. Tell any coding agent \"Install and start https://github.com/sunnclaw/project-panorama\": it follows the new docs/agent-guide.md, fills in the folders to scan and your accounts, creates a project for each repo you work on (active if it had commits in the last 30 days, paused otherwise) and opens the board. No empty board, no settings page first.",
+        "A new tour on the first open: what your agent set up, what to do now, what is stuck, how to fix things on the page, and where the daily briefing goes. Play it again from Settings.",
+        "Create, rename and delete projects on the page, link and unlink repos and folders, and add, rename and remove milestones. Each of these is recorded on the timeline. Deleting is for a project created by mistake; Dropped still means you stopped working on it.",
+        "On the Repos page, turn an unassigned repo into a project or add it to a project in one click. A repo belongs to one project at most: linking it elsewhere moves it, worktrees included.",
+        "Topology on the Repos page: every project with its repos, folders and worktrees, shaded by recent commits.",
+        "The latest daily briefing shows at the top of the overview, with one-click buttons for the repos it proposes. The daily pass is optional, now ends with the agent's suggestions, and keeps notes on how you work in about-you.md.",
+        "collect.py --repos prints your repos as JSON, one entry per repo with its worktrees merged, for agents."
+      ]
+    },
+    {
       "version": "0.4.1",
       "changes": [
         "The page opens at once. With serve.py running, it shows the repo numbers from the last scan right away, scans again in the background and swaps in the new numbers when they differ. Before, every open and every refresh waited for the scan. The first open after the server starts still waits for one scan.",
@@ -86,6 +98,18 @@
   ],
   "zh-CN": [
     {
+      "version": "0.5.0",
+      "changes": [
+        "由 agent 来安装和梳理。对任何编程 agent 说“安装并启动 https://github.com/sunnclaw/project-panorama”，它会照着新的 docs/agent-guide.md 填好扫描的文件夹和你的账号，给你在做的每个仓库建一个项目（最近 30 天有提交的设为进行中，其余设为暂停），再打开看板。不再是一块空看板，也不用先去设置页。",
+        "第一次打开时有新的引导：agent 为你建了什么、现在最该做的、什么卡住了、怎么在页面上纠正，以及每日简报在哪看。设置页可以重新播放。",
+        "页面上可以新建、改名、删除项目，关联和取消关联仓库、文件夹，增删和改名里程碑，每一项都记在时间线上。删除用来去掉建错的项目；不做了仍然是改成“放弃”。",
+        "仓库页上，未归属的仓库可以一键建成项目，或者归到已有项目。一个仓库最多属于一个项目：关联到别处时会连同 worktree 一起移过去。",
+        "仓库页新增拓扑图：每个项目关联的仓库、文件夹和 worktree，颜色深浅表示最近的提交多少。",
+        "最新的每日简报显示在总览最上面，简报提议的仓库旁边有一键建成项目的按钮。每日梳理是可选的，现在会在最后给出 agent 的建议，并把你的工作习惯记在 about-you.md 里。",
+        "collect.py --repos 用 JSON 输出你的仓库，同一个仓库的 worktree 合成一条，给 agent 用。"
+      ]
+    },
+    {
       "version": "0.4.1",
       "changes": [
         "页面马上打开。运行 serve.py 时，页面先显示上次扫描的仓库数字，同时在后台重新扫描，数字有变化就悄悄换上。以前每次打开、每次刷新都要等扫描完。服务启动后的第一次打开仍然要等一次扫描。",
@@ -170,6 +194,18 @@
     }
   ],
   "zh-TW": [
+    {
+      "version": "0.5.0",
+      "changes": [
+        "由 agent 來安裝和整理。對任何程式設計 agent 說「安裝並啟動 https://github.com/sunnclaw/project-panorama」，它會照著新的 docs/agent-guide.md 填好掃描的資料夾和你的帳號，給你在做的每個儲存庫建一個專案（最近 30 天有提交的設為進行中，其餘設為暫停），再打開看板。不再是一塊空看板，也不用先去設定頁。",
+        "第一次打開時有新的引導：agent 為你建了什麼、現在最該做的、什麼卡住了、怎麼在頁面上糾正，以及每日簡報在哪看。設定頁可以重新播放。",
+        "頁面上可以新增、改名、刪除專案，關聯和取消關聯儲存庫、資料夾，增刪和改名里程碑，每一項都記在時間軸上。刪除用來去掉建錯的專案；不做了仍然是改成「放棄」。",
+        "儲存庫頁上，未歸屬的儲存庫可以一鍵建成專案，或者歸到已有專案。一個儲存庫最多屬於一個專案：關聯到別處時會連同 worktree 一起移過去。",
+        "儲存庫頁新增拓撲圖：每個專案關聯的儲存庫、資料夾和 worktree，顏色深淺表示最近的提交多少。",
+        "最新的每日簡報顯示在總覽最上面，簡報提議的儲存庫旁邊有一鍵建成專案的按鈕。每日整理是可選的，現在會在最後給出 agent 的建議，並把你的工作習慣記在 about-you.md 裡。",
+        "collect.py --repos 用 JSON 輸出你的儲存庫，同一個儲存庫的 worktree 合成一條，給 agent 用。"
+      ]
+    },
     {
       "version": "0.4.1",
       "changes": [

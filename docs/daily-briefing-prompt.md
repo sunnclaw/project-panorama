@@ -2,7 +2,7 @@
 
 Give the prompt below to any agent that can run on a schedule (a Claude Code scheduled task, a Codex automation, a cron job that starts your agent) and run it once every morning. Replace `<code folder>` with where this repository lives on your machine and `<data folder>` with your data folder (`~/.project-panorama` unless you start the tools with `--data`).
 
-The file formats it describes are the same contract documented at the top of `collect.py`. If one changes, change the other.
+The file formats it describes are the same contract documented at the top of `collect.py` and in [agent-guide.md](agent-guide.md). If one changes, change the others. Setting this up is optional: the agent asks the user during the first pass (see the agent guide).
 
 ---
 
@@ -22,8 +22,10 @@ Code folder: `<code folder>` (`collect.py`, `serve.py`). Data folder: `<data fol
   - `at`: local time, ISO 8601 without time zone, e.g. `"2026-12-07T09:30:00"`
   - `by`: who recorded it. Always `"agent"` for events you write.
   - `type`: `"statusChange"` (with `from` and `to`), `"decision"`, `"milestoneDone"` or `"todoDone"` (with `text`: the decision, milestone name or to-do). Old `"nextStepDone"` events stay as they are; don't write new ones.
+    The user's own changes to a project from the page are events too: `"projectCreated"`, `"projectDeleted"`, `"pathLinked"`, `"pathUnlinked"`, `"milestoneAdded"`, `"milestoneRemoved"` (with `text`) and `"projectRenamed"`, `"milestoneRenamed"` (with `from` and `to`). When the user deleted, renamed or relinked something you set up, that is a correction: learn from it and don't undo it.
   - `reason`: optional, why
-- `briefings/`: one file per day, `YYYY-MM-DD.md`.
+- `briefings/`: one file per day, `YYYY-MM-DD.md`. The latest one is shown at the top of the dashboard.
+- `about-you.md`: your notes on how the user works. Create it on your first run if it is missing.
 
 The user also edits this data from the dashboard page while `serve.py` runs, so: read `projects.json` again right before you write it, change only what you need, and write it to a temporary file in the same folder, then rename it over `projects.json` so the file is never half-written. Append events as complete lines ending in a newline.
 
@@ -40,6 +42,7 @@ Steps:
    - Read what your own agent keeps about these projects: its memory files and the session logs changed since yesterday. Where they live depends on the agent; for Claude Code it is `~/.claude/projects/*/memory/` and `~/.claude/projects/*/*.jsonl`. If your agent keeps neither, skip this and go by the repos.
    - For session logs, use a script to pull out only the last few user messages and the last assistant reply. Don't read whole files.
    - Read yesterday's briefing, if there is one, to compare.
+   - Read `about-you.md`, and the events the user recorded since yesterday (`by: "you"`): what they changed, checked off or corrected.
 2. **Update `projects.json` and `events.jsonl`.** Only write what you have evidence for; when unsure, leave it as it is.
    - A milestone or to-do was finished: set `done: true` and append a `milestoneDone` or `todoDone` event with `by: "agent"`.
    - A project's status clearly changed (for example work has stopped and the user said so): change `status` and append a `statusChange` event with `from`, `to`, `by: "agent"` and a `reason`.
@@ -60,9 +63,11 @@ Steps:
    - the three things that matter most today, saying which the user must do and which the agent can do;
    - the other blockers: those waiting on the agent, then those waiting on someone else;
    - risks to flag (for example many unpushed commits);
-   - proposed new projects, if any (see step 2).
+   - proposed new projects, if any (see step 2); the dashboard shows a "Make it a project" button next to each active unassigned repo, so name the repo;
+   - your suggestions for moving the projects forward: at most three, concrete, each tied to a project, and shaped by what you know about the user from `about-you.md`.
    - **On Mondays only**, add a review section: go through every entry in `needsReview` (stalled projects, active projects with no open to-do, and all active projects when there are more than `activeLimit`) and suggest what to do with each: a first to-do, pausing, or dropping. Don't change their status yourself.
-5. **Back up.** If the data folder itself is a git repository (it has a `.git` inside), commit everything in it: `git -C <data folder> add -A` then `git -C <data folder> commit -m "briefing <today>"`, only if there is something to commit. Don't push. If it is not a git repository, do nothing: don't create one.
-6. Your final reply is the text of the briefing. If any step failed or was skipped, say so plainly.
+5. **Update `about-you.md`.** Keep it short (one screen) and factual: when and how the user works, what kind of projects they keep going, which of your suggestions they took and which they ignored, and the corrections they made to your work. Rewrite it rather than appending forever. It is for you, so the next briefing fits the user better; the user can read and edit it too.
+6. **Back up.** If the data folder itself is a git repository (it has a `.git` inside), commit everything in it: `git -C <data folder> add -A` then `git -C <data folder> commit -m "briefing <today>"`, only if there is something to commit. Don't push. If it is not a git repository, do nothing: don't create one.
+7. Your final reply is the text of the briefing. If any step failed or was skipped, say so plainly.
 
 Write for the user in plain language: full sentences, few abbreviations, numbers with units.

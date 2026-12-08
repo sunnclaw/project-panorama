@@ -132,6 +132,23 @@ fieldset.edit { border: 0; padding: 0; margin: 0; }
 .edit :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .err { flex-basis: 100%; color: var(--warn); font-size: 13px; }
 .err:empty { display: none; }
+.edit button.danger { background: none; color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.edit.inline { margin-top: 0; }
+.edit.inline select { padding: 3px 8px; }
+.edit.inline button { padding: 3px 10px; }
+/* 项目详情里的“项目设置”：改名、关联路径、删除，平时收起 */
+.pedit { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 8px; }
+.pedit summary { cursor: pointer; color: var(--text-2); font-size: 13px; }
+.paths li { display: flex; gap: 8px; align-items: center; padding: 3px 0; }
+.paths code { flex: 1; overflow-wrap: anywhere; }
+.mini { font: inherit; font-size: 12px; padding: 1px 8px; margin-left: 6px; cursor: pointer; color: var(--text-2); background: none; border: 1px solid var(--line); border-radius: 6px; }
+.mini:hover { color: var(--accent); border-color: var(--accent); }
+.brief { white-space: pre-wrap; max-width: 72ch; }
+.topo { width: 100%; height: auto; }
+.topo rect { stroke: var(--line); }
+.topo text { fill: var(--text); font-size: 12px; pointer-events: none; }
+.topo path { fill: none; stroke: color-mix(in srgb, var(--accent) 35%, var(--line)); stroke-width: 1.5; }
+.topo .pnode { cursor: pointer; }
 /* 勾掉按钮：点了直接生效；卡片上要 position: relative 才盖得过 .ptitle::after */
 .check { position: relative; font: inherit; font-size: 12px; line-height: 1; width: 20px; height: 20px; padding: 0; margin-right: 6px; vertical-align: -3px; cursor: pointer;
   color: var(--accent); background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: 6px; }
@@ -363,7 +380,7 @@ function load(data) {
   // 每个项目带上 collect.py 按关联路径汇总的数字
   tracked = Object.keys(P).map(id => ({ id, ...D.projectStats[id] })).sort((a, b) => (P[a.id].status !== 'active') - (P[b.id].status !== 'active'));
   // 每个项目的事件按时间排好：at 都是同一格式的 ISO 本地时间，按字符串比就是按时间比；同一时刻保持文件里的顺序
-  EVENTS = {};
+  EVENTS = Object.create(null); // 项目 id 可能叫 constructor、toString：不能从普通对象的原型上取到东西
   for (const e of [...D.events].sort((a, b) => String(a.at ?? '') < String(b.at ?? '') ? -1 : String(a.at ?? '') > String(b.at ?? '') ? 1 : 0)) (EVENTS[e.project] ||= []).push(e);
   // 看板名称：设置里填了就用它，空的用当前语言的默认名
   const name = typeof D.settings.boardName === 'string' && D.settings.boardName.trim() || t('title');
@@ -379,7 +396,9 @@ const errorText = code => t(Object.hasOwn(window.STRINGS[LANG], `error.${code}`)
 // 发一个操作给本地服务（检查更新发到 /api/check-updates）；成功就换上服务返回的新状态、用 redraw 重画（默认整个当前页，详情还开着），返回 null；失败返回给用户看的错误文字
 // 数据变了但页面上的模块没变：只换每个模块里的内容。整页重画会重放入场动画，看起来就是闪一下
 function refresh() {
-  if (detail || !grid.querySelector('.mod')) return mount();
+  const ids = [...grid.querySelectorAll(':scope > .mod')].map(s => s.dataset.id);
+  const same = (a, b) => [...a].sort().join() === [...b].sort().join(); // 只比有哪些模块，不比先后：拖动换了顺序不用整页重画
+  if (detail || !ids.length || !same(ids, shownItems().map(it => it.id))) return mount(); // 有模块该出现或该消失了（比如简报）：整页重画
   for (const sec of grid.querySelectorAll('.mod')) sec.querySelector('.mbody').replaceWith(el('div', { class: 'mbody' }, MODS[sec.dataset.id].render()));
   arrange();
 }
@@ -390,7 +409,7 @@ async function act(action, path = '/api/action', redraw = refresh) {
     if (!r.ok || !b.state) return errorText(b.error) + (b.detail ? ` (${b.detail})` : '');
     load({ ...b.state, served: true });
     if (action.type === 'statusChange' && action.status === 'done') celebrate();
-    if (detail != null && !Object.hasOwn(P, detail)) location.hash = 'projects'; else redraw(); // 详情里的项目被 Claude 删掉了就回看板
+    if (detail != null && !Object.hasOwn(P, detail)) location.hash = 'projects'; else redraw(); // 详情里的项目被删掉了（页面上或 agent 删的）就回看板
     return null;
   } catch { return t('error.network'); }
 }
@@ -594,6 +613,22 @@ const kpis = rows => el('div', { class: 'kpis' }, rows.map(([n, label, limit]) =
   const num = el('span', {}, '0'), b = el('b', limit != null && n > limit ? { class: 'warn' } : {}, num, limit != null ? ` / ${fmt(limit)}` : null);
   countUp(num, n); return el('div', { class: 'kpi' }, b, el('span', {}, label));
 }));
+// 今日简报：每日梳理写的最新一份（可选，没有简报时这个模块不出现）。照原文显示，不解析 Markdown。
+// 下面列出最近 30 天有提交、还没归属的仓库，每个都能一键建成项目：agent 在简报里提议的就是它们
+// 简报是 agent 用 Markdown 写的：只认标题和 **加粗**，其余照原文显示
+const mdLine = line => {
+  const head = /^#{1,6}\s+/.test(line), parts = line.replace(/^#{1,6}\s+/, '').split(/\*\*(.+?)\*\*/);
+  return el(head ? 'b' : 'span', {}, parts.map((x, i) => i % 2 ? el('b', {}, x) : x));
+};
+const PROPOSALS = 5; // 简报下面最多列几个可以建成项目的仓库，其余的在仓库页
+mod('briefing', 'overview', t('briefing.title'), 12, () => {
+  const fresh = D.served ? D.unassigned.filter((r, i, a) => a.findIndex(x => x.gitDir === r.gitDir) === i && a.some(x => x.gitDir === r.gitDir && sum(x.daily))) : []; // 一组 worktree 只列一次
+  return [el('div', { class: 'sub' }, fmtDate(D.briefing.date)), el('div', { class: 'brief' }, D.briefing.text.split('\n').map((l, i) => [i ? '\n' : null, mdLine(l)])),
+    fresh.length ? [el('h4', {}, t('briefing.proposals')), el('ul', { class: 'review' }, fresh.slice(0, PROPOSALS).map(r => el('li', {}, el('b', {}, r.name), ' ', el('span', { class: 'sub' }, r.path), repoActions(r)))),
+      fresh.length > PROPOSALS ? el('a', { href: '#repos', class: 'sub' }, t('briefing.more', { n: fmt(fresh.length - PROPOSALS) })) : null] : null];
+});
+MODS.briefing.when = () => !!D.briefing;
+
 // 后三个数字只算进行中的项目
 mod('kpi', 'overview', t('kpi.title'), 12, () => kpis([
   [D.activeCount, t('kpi.active'), D.settings.activeLimit],
@@ -670,8 +705,10 @@ mod('split', 'overview', t('split.title'), 6, () => {
 
 // ---------- 看板和项目详情 ----------
 const BY = { you: t('by.you'), agent: t('by.agent'), external: t('by.external'), claude: 'Claude' }; // 旧数据里的 claude 照原样显示；别的名字（比如 codex）也原样显示
-const EVENT = { statusChange: t('event.statusChange'), decision: t('event.decision'), milestoneDone: t('event.milestoneDone'), nextStepDone: t('event.nextStepDone'), todoDone: t('event.todoDone') };
-const eventText = e => e.type === 'statusChange' ? `${STATUS[e.from] || e.from} → ${STATUS[e.to] || e.to}` : e.text || '';
+const EVENT = Object.fromEntries(['statusChange', 'decision', 'milestoneDone', 'nextStepDone', 'todoDone', 'projectCreated', 'projectRenamed', 'projectDeleted',
+  'pathLinked', 'pathUnlinked', 'milestoneAdded', 'milestoneRenamed', 'milestoneRemoved'].map(k => [k, t(`event.${k}`)]));
+// 改状态、改名的事件有 from / to，其余的只有 text
+const eventText = e => e.type === 'statusChange' ? `${STATUS[e.from] || e.from} → ${STATUS[e.to] || e.to}` : e.from != null && e.to != null ? `${e.from} → ${e.to}` : e.text || '';
 const byTag = by => el('span', { class: 'by', 'data-by': by }, BY[by] || by);
 // 一个项目只有一个待办列表，按顺序显示，每条带办的人和挡路标记；next 是下一步那一条
 // 由服务打开时，每条还带挡路开关和排序控件
@@ -750,7 +787,31 @@ function boardCard(card, id, order) {
   return card;
 }
 
-mod('board', 'projects', t('board.title'), 12, () => [el('div', { class: 'board' }, Object.keys(STATUS).map(s => {
+// ---------- 项目本身的增删改（docs/adr/0006）：用来纠正 agent，也让不用 agent 的人照样能用 ----------
+// 新建项目：只填名称，状态是想法；建好直接打开它的详情，接着关联仓库、加待办
+function newProjectForm() {
+  const input = el('input', { type: 'text', placeholder: t('project.newName'), 'aria-label': t('project.newName') });
+  let before;
+  return editForm([input], t('project.new'), () => { before = new Set(Object.keys(P)); return { type: 'projectCreate', title: input.value }; },
+    () => { const id = Object.keys(P).find(k => !before.has(k)); if (id) location.hash = 'project/' + encodeURIComponent(id); });
+}
+// 未归属的仓库这一行上的两个操作：建成项目（名称用仓库名；最近 30 天有提交的设为进行中，其余设为暂停，和 agent 首次梳理的规则一样），或者归到已有项目
+function repoActions(r) {
+  if (!D.served) return null;
+  const msg = el('span', { class: 'err', role: 'alert' });
+  const run = async (ctl, action) => { ctl.disabled = true; msg.textContent = await act(action) || ''; ctl.disabled = false; };
+  // 一组 worktree 一起归属，所以按整组判断：提交只记在组里第一个 worktree 上，名字也用它的
+  const group = D.repos.filter(x => x.gitDir === r.gitDir), main = group[0] || r;
+  const make = el('button', { type: 'button', 'aria-label': t('repo.makeProjectNamed', { name: r.name }) }, t('repo.makeProject'));
+  make.onclick = () => run(make, { type: 'projectCreate', title: main.name, paths: [r.path], status: group.some(x => sum(x.daily)) ? 'active' : 'paused' });
+  const pick = el('select', { 'aria-label': t('repo.assignTo', { name: r.name }) },
+    el('option', { value: '' }, t('repo.assign')), Object.entries(P).map(([id, p]) => el('option', { value: id }, p.title)));
+  const go = el('button', { type: 'button' }, t('repo.assignGo')); // 选了还要点一下：用键盘在下拉里移动时不会误归属
+  go.onclick = () => pick.value && run(go, { type: 'pathAdd', project: pick.value, path: r.path });
+  return el('div', { class: 'edit inline' }, make, Object.keys(P).length ? [pick, go] : null, msg);
+}
+
+mod('board', 'projects', t('board.title'), 12, () => [D.served ? newProjectForm() : null, el('div', { class: 'board' }, Object.keys(STATUS).map(s => {
   const ids = s === 'active' ? D.activeOrder : Object.keys(P).filter(id => P[id].status === s); // 进行中一列按项目的先后排
   return el('details', { class: 'col', 'data-status': s, ...(s === 'done' || s === 'dropped' ? {} : { open: '' }) },
     el('summary', {}, STATUS[s], el('span', { class: 'n' }, fmt(ids.length))), ids.map((id, i) => projectCard(id, s === 'active' ? [ids, i] : null)));
@@ -772,8 +833,9 @@ function projectDetail(id) {
     el('div', { class: 'dcols' },
       el('div', {},
         D.served || p.todos.length || p.status === 'active' ? [el('h4', {}, t('todos.title', { n: fmt(p.todos.length) })), todoList(id, p.todos, next), idleHint(p, next), D.served ? todoForm(id) : null] : null,
-        p.milestones.length ? [el('h4', {}, t('milestones')), el('ul', { class: 'todos' }, p.milestones.map(m => el('li', { class: m.done ? 'done' : '' },
-          m.done ? null : checkItem(id, 'milestoneDone', m.name), t(m.done ? 'milestone.done' : 'milestone.open', { name: m.name }))))] : null),
+        D.served || p.milestones.length ? [el('h4', {}, t('milestones')), el('ul', { class: 'todos' }, p.milestones.map(m => el('li', { class: m.done ? 'done' : '' },
+          m.done ? null : checkItem(id, 'milestoneDone', m.name), t(m.done ? 'milestone.done' : 'milestone.open', { name: m.name }), milestoneCtl(id, m)))),
+          D.served ? milestoneForm(id) : null] : null),
       el('div', {},
         el('h4', {}, t('timeline')),
         D.served ? decisionForm(id) : null,
@@ -781,8 +843,80 @@ function projectDetail(id) {
           el('time', { datetime: e.at || '' }, fmtDate(e.at || '', { dateStyle: 'medium', timeStyle: 'short' })),
           byTag(e.by), el('b', {}, EVENT[e.type] || e.type), ' ', eventText(e),
           e.reason ? el('div', { class: 'sub' }, t('event.reason', { reason: e.reason })) : null)))
-        : el('div', { class: 'sub', style: 'margin-top:10px' }, t('timeline.empty')))));
+        : el('div', { class: 'sub', style: 'margin-top:10px' }, t('timeline.empty')))),
+    D.served ? projectSettings(id) : null);
 }
+// 有失败就弹出来：这几个小按钮旁边没地方放错误文字
+const actOrAlert = async action => { const err = await act(action); if (err) alert(err); };
+function milestoneCtl(id, m) {
+  if (!D.served) return null;
+  const rename = el('button', { type: 'button', class: 'mini', 'aria-label': t('edit.renameNamed', { name: m.name }) }, t('edit.rename'));
+  rename.onclick = () => { const to = prompt(t('milestone.renamePrompt'), m.name); if (to != null && to.trim() !== m.name.trim()) actOrAlert({ type: 'milestoneRename', project: id, name: m.name, to }); };
+  const del = el('button', { type: 'button', class: 'mini', 'aria-label': t('edit.deleteNamed', { name: m.name }) }, t('edit.delete'));
+  del.onclick = () => confirm(t('confirm.milestoneDelete', { name: m.name })) && actOrAlert({ type: 'milestoneDelete', project: id, name: m.name });
+  return [rename, del];
+}
+function milestoneForm(id) {
+  const input = el('input', { type: 'text', placeholder: t('edit.milestone'), 'aria-label': t('edit.milestone') });
+  return editForm([input], t('edit.addMilestone'), () => ({ type: 'milestoneAdd', project: id, name: input.value }));
+}
+// 项目设置：改名称和简介、关联或取消关联仓库和文件夹、删除项目。平时收起；保存后重画时保持展开
+let editOpen = null;
+function projectSettings(id) {
+  const p = P[id];
+  const name = el('input', { type: 'text', value: p.title, 'aria-label': t('project.name') });
+  const tagline = el('input', { type: 'text', value: p.tagline, placeholder: t('project.tagline'), 'aria-label': t('project.tagline') });
+  const path = el('input', { type: 'text', list: 'unassigned-paths', placeholder: t('project.pathAdd'), 'aria-label': t('project.pathAdd') });
+  const del = el('button', { type: 'button', class: 'danger' }, t('project.delete'));
+  del.onclick = () => confirm(t('confirm.delete', { title: p.title })) && actOrAlert({ type: 'projectDelete', project: id });
+  const unlink = x => { const b = el('button', { type: 'button', class: 'mini', 'aria-label': t('project.unlinkNamed', { name: x }) }, t('project.unlink')); b.onclick = () => actOrAlert({ type: 'pathRemove', project: id, path: x }); return b; };
+  const box = el('details', { class: 'pedit', ...(editOpen === id ? { open: '' } : {}) },
+    el('summary', {}, t('project.settings')),
+    editForm([name, tagline], t('settings.save'), () => ({ type: 'projectEdit', project: id, title: name.value, tagline: tagline.value })),
+    el('h4', {}, t('project.paths')),
+    p.paths.length ? el('ul', { class: 'paths' }, p.paths.map(x => el('li', {}, el('code', {}, x), unlink(x)))) : el('div', { class: 'sub' }, t('project.noPaths')),
+    editForm([path, el('datalist', { id: 'unassigned-paths' }, D.unassigned.map(r => el('option', { value: r.path })))], t('project.link'),
+      () => ({ type: 'pathAdd', project: id, path: path.value })),
+    el('div', { class: 'edit' }, del, el('span', { class: 'sub' }, t('project.deleteHint'))));
+  box.ontoggle = () => { editOpen = box.open ? id : null; };
+  return box;
+}
+
+// 拓扑图：项目 → 关联的仓库（同一组 worktree 合成一个节点）和普通文件夹 → 组里的各个 worktree。只画已有的关联
+// 颜色越深，近 30 天提交越多（worktree 按最后提交离今天多远）；点项目打开它的详情
+mod('topology', 'repos', t('topology.title'), 12, () => {
+  const trees = Object.keys(P).map(id => {
+    const repos = D.repos.filter(r => r.projects.includes(id));
+    return { id, groups: [...new Set(repos.map(r => r.gitDir))].map(g => repos.filter(r => r.gitDir === g)), folders: D.projectStats[id].folders || [] };
+  }).filter(tr => tr.groups.length || tr.folders.length);
+  if (!trees.length) return el('div', { class: 'sub' }, t('topology.empty'));
+  const RH = 30, NW = 220, X = [0, 270, 540], W = X[2] + NW, rows = sum(trees.map(tr => sum(tr.groups.map(g => g.length)) + tr.folders.length));
+  const heat = n => n ? `color-mix(in srgb, var(--accent) ${clamp(18 + n * 3, 18, 70)}%, var(--surface))` : 'var(--surface)';
+  const cut = s => s.length > 26 ? s.slice(0, 25) + '…' : s;
+  const svg = el('svg', { class: 'topo', viewBox: `0 0 ${W} ${rows * RH}`, role: 'img', 'aria-label': t('topology.title') });
+  const node = (x, cy, label, fill, tipText, cls) => {
+    const r = el('rect', { x, y: cy - 11, width: NW, height: 22, rx: 8, fill, ...(cls ? { class: cls } : {}) });
+    hover(r, tipText); svg.append(r, el('text', { x: x + 10, y: cy + 4 }, cut(label)));
+    return r;
+  };
+  const edge = (x1, y1, x2, y2) => svg.append(el('path', { d: `M${x1} ${y1}C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}` }));
+  let y = 0;
+  for (const tr of trees) {
+    const top = y, kids = [];
+    for (const g of tr.groups) {
+      const gy = y + g.length * RH / 2, n = sum(g.map(r => sum(r.daily)));
+      kids.push(gy);
+      node(X[1], gy, g[0].name + (g.length > 1 ? ` ×${g.length}` : ''), heat(n), t('topology.repoTip', { path: g[0].path, n: fmt(n), ago: ago(g[0].last) }));
+      if (g.length > 1) g.forEach((r, i) => { const wy = y + i * RH + RH / 2, d = daysAgo(r.last); edge(X[1] + NW, gy, X[2], wy); node(X[2], wy, r.name, heat(d != null && d <= 30 ? 30 - d : 0), t('topology.worktreeTip', { path: r.path, branch: r.branch || '—', ago: ago(r.last) })); });
+      y += g.length * RH;
+    }
+    for (const f of tr.folders) { kids.push(y + RH / 2); node(X[1], y + RH / 2, f.split(/[\\/]/).filter(Boolean).pop() || f, 'var(--bg)', t('topology.folderTip', { path: f })); y += RH; }
+    const py = (top + y) / 2, n = sum(D.projectStats[tr.id].daily || []);
+    kids.forEach(ky => edge(NW, py, X[1], ky));
+    node(X[0], py, P[tr.id].title, heat(n), `${P[tr.id].title}\n${STATUS[P[tr.id].status]} · ${t('topology.commits', { n: fmt(n) })}`, 'pnode').onclick = () => { location.hash = 'project/' + encodeURIComponent(tr.id); };
+  }
+  return svg;
+});
 
 mod('sync', 'repos', t('sync.title'), 12, () => kpis([[sum(D.repos.map(r => r.ahead || 0)), t('kpi.unpushed')], [sum(D.repos.map(r => r.dirty)), t('kpi.dirty')]]));
 
@@ -804,10 +938,10 @@ mod('table', 'repos', t('table.title'), 12, () => el('table', {},
 
 // 自己的、但没被任何项目关联的仓库：可能是漏管的东西
 mod('unassigned', 'repos', t('unassigned.title'), 12, () => D.unassigned.length ? el('table', {},
-  el('tr', {}, ['col.repo', 'col.branch', 'stat.last', 'col.commits', 'col.dirty'].map((k, i) => el('th', { class: i > 2 ? 'n' : '' }, t(k)))),
+  el('tr', {}, ['col.repo', 'col.branch', 'stat.last', 'col.commits', 'col.dirty'].map((k, i) => el('th', { class: i > 2 ? 'n' : '' }, t(k))), D.served ? el('th', {}) : null),
   D.unassigned.map(r => el('tr', {},
     el('td', {}, r.name, el('div', { class: 'sub' }, r.path)), el('td', {}, r.branch || '—'), el('td', {}, ago(r.last)),
-    el('td', { class: 'n' }, fmt(sum(r.daily))), el('td', { class: 'n' }, fmt(r.dirty)))))
+    el('td', { class: 'n' }, fmt(sum(r.daily))), el('td', { class: 'n' }, fmt(r.dirty)), D.served ? el('td', {}, repoActions(r)) : null)))
   : el('div', { class: 'sub' }, t('unassigned.empty')));
 
 // origin 属于别人的仓库（下载来参考的），不计入上面任何统计
@@ -837,10 +971,14 @@ mod('settings', 'settings', t('settings.title'), 12, () => {
     field(t('settings.activeLimit'), limit, t('settings.activeLimitHint')), field(t('settings.stalledDays'), days, t('settings.stalledDaysHint')), brk(),
     field(t('settings.roots'), roots, t('settings.rootsHint')), field(t('settings.owners'), owners, t('settings.ownersHint')), brk(),
   ];
-  if (!D.served) return [el('div', { class: 'sub' }, t('settings.readonly')), el('fieldset', { class: 'edit', disabled: '' }, fields)];
-  return editForm(fields, t('settings.save'), () => ({ type: 'settings', boardName: name.value, language: lang.value,
+  const replay = el('button', { type: 'button' }, t('tour.replay'));
+  replay.onclick = () => tour();
+  const again = el('div', { class: 'edit' }, replay);
+  if (!D.served) return [el('div', { class: 'sub' }, t('settings.readonly')), el('fieldset', { class: 'edit', disabled: '' }, fields), again];
+  return [editForm(fields, t('settings.save'), () => ({ type: 'settings', boardName: name.value, language: lang.value,
     activeLimit: Number(limit.value), stalledDays: Number(days.value), roots: lines(roots.value), owners: lines(owners.value) }),
-  () => lang.value !== s.language ? location.replace('/?cached' + location.hash) : firstRun && D.settings.roots.length ? go('overview') : say(t('settings.saved'))); // 第一次填好文件夹、扫描完就去总览
+  // 没用 agent、自己第一次填好文件夹的：扫描完去总览，从这里开始引导
+  () => lang.value !== s.language ? location.replace('/?cached' + location.hash) : firstRun && D.settings.roots.length ? (go('overview'), tourOnce()) : say(t('settings.saved'))), again];
 });
 
 // ---------- 版本和更新 ----------
@@ -926,7 +1064,9 @@ function normalize(saved) {
     const all = Object.values(MODS).filter(m => m.view === v);
     // 任何模块都可以放到任何一页；off 是被移除的，留在列表里，这样它不会被当成新模块又加回来
     const kept = (saved?.[v] || []).filter((it, i, a) => MODS[it.id] && a.findIndex(o => o.id === it.id) === i).map(it => { const w = clamp(it.w | 0, 3, 12); return { id: it.id, w, h: it.h || null, x: it.x ? clamp(it.x | 0, 1, 13 - w) : null, off: !!it.off }; });
-    layout[v] = [...kept, ...all.filter(m => !kept.some(k => k.id === m.id)).map(m => ({ id: m.id, w: m.w, h: null, x: null, off: m.off }))]; // 新模块排在后面；默认不显示的记成移除，“添加模块”里有
+    layout[v] = kept;
+    // 存的布局里没有的新模块插到它默认的位置（比如简报在总览最上面）；默认不显示的记成移除，“添加模块”里有
+    all.forEach((m, i) => { if (!kept.some(k => k.id === m.id)) layout[v].splice(Math.min(i, layout[v].length), 0, { id: m.id, w: m.w, h: null, x: null, off: m.off }); });
     // 没定过起始列的，按顺序从左往右排，一行放不下就从头开始
     let cur = 1;
     for (const it of layout[v]) if (!it.off) { if (!it.x) { if (cur + it.w > 13) cur = 1; it.x = cur; } cur = it.x + it.w; }
@@ -966,7 +1106,7 @@ function arrange(pin, key) {
     geo.set(o.it, o);
   }
   grid.style.height = Math.max(0, ...done.map(o => o.y + o.h)) + 'px';
-  if (pin) layout[view] = [...done.map(o => o.it), ...layout[view].filter(it => it.off)]; // 排出来的先后就是保存的顺序
+  if (pin) { let i = 0; layout[view] = layout[view].map(it => done.some(o => o.it === it) ? done[i++].it : it); } // 排出来的先后就是保存的顺序；没显示的（移除的、暂时没内容的简报）留在原位
 }
 // 拖动时的点阵：点对齐到列（每三个点一列），指针下面鼓起一个包，包上有一圈圈往外走的波
 const dotsCv = document.getElementById('field'), fctx = dotsCv.getContext('2d');
@@ -1054,10 +1194,12 @@ function bindResize(sec, rz) {
   rz.addEventListener('dblclick', () => { item(sec).h = null; relayout(); store.save(layout); });
 }
 let detail = null; // 打开着详情的项目 id；null 时显示当前页的模块
+// 当前页要显示的模块：没被移除，而且有内容可显示（when 只有简报这类可选模块才有）
+const shownItems = () => layout[view].filter(it => !it.off && (MODS[it.id].when?.() ?? true));
 function mount() {
   tip.style.opacity = 0; grid.style.height = '';
   if (detail) return void grid.replaceChildren(projectDetail(detail));
-  const shown = layout[view].filter(it => !it.off);
+  const shown = shownItems();
   if (!shown.length) return void grid.replaceChildren(el('p', { class: 'sub' }, t('add.emptyPage')));
   grid.replaceChildren(...shown.map((it, i) => {
     const m = MODS[it.id];
@@ -1144,14 +1286,23 @@ addEventListener('hashchange', route);
 if (!location.hash && !D.settings.roots.length) history.replaceState(null, '', '#settings'); // 第一次运行，还没有扫描的文件夹：先去设置页填
 normalize(null); route();
 
-// ---------- 新手教程：第一次打开时走四步，之后不再出现 ----------
-const TOUR_KEY = 'panorama-tour-v1';
+// ---------- 新手引导：第一次打开时在总览上走一遍，之后不再自动出现；设置页可以重看 ----------
+// v2：agent 主导以后内容换了，看过旧引导的人也再看一次（docs/adr/0006）
+const TOUR_KEY = 'panorama-tour-v2';
 function tour() {
+  const ids = Object.keys(P), count = s => ids.filter(id => P[id].status === s).length;
+  const byAgent = D.events.some(e => e.type === 'projectCreated' && e.by !== 'you'); // 首次梳理是 agent 做的：说清楚它做了什么
+  const welcome = !ids.length ? t('tour.welcome.empty') : t(byAgent ? 'tour.welcome.agent' : 'tour.welcome.body', { n: fmt(ids.length), active: fmt(count('active')), paused: fmt(count('paused')) });
+  if (view !== 'overview' || detail) go('overview'); // 引导指的都是总览上的模块
+  const at = id => () => grid.querySelector(`:scope > [data-id="${id}"]`);
   const steps = [
-    [t('tour.welcome.title'), t('tour.welcome.body'), null],
+    [t('tour.welcome.title'), welcome, null],
+    [t('tour.focus.title'), t('tour.focus.body'), at('doNow')],
+    [t('tour.review.title'), t('tour.review.body'), () => at('blockers')() || at('review')()],
+    [t('tour.fix.title'), t('tour.fix.body'), () => dock.querySelector('[data-view=projects]')],
     [t('tour.modules.title'), t('tour.modules.body'), () => grid.querySelector('.mod')],
     [t('tour.dock.title'), t('tour.dock.body'), () => dock],
-    [t('tour.settings.title'), t('tour.settings.body'), () => dock.querySelector('[data-view=settings]')],
+    [t('tour.briefing.title'), t(D.briefing ? 'tour.briefing.body' : 'tour.briefing.none'), at('briefing')],
   ];
   const hole = el('div', { class: 'hole' }), h = el('h2', { id: 'tour-title' }), p = el('p'), dots = el('div', { class: 'dots' }, steps.map(() => el('i')));
   const skip = el('button', {}, t('tour.skip')), next = el('button', { class: 'primary' });
@@ -1169,6 +1320,7 @@ function tour() {
   };
   const show = n => {
     i = n; h.textContent = steps[i][0]; p.textContent = steps[i][1];
+    steps[i][2]?.()?.scrollIntoView({ block: 'center', behavior: 'instant' }); // 目标可能在屏幕外（比如简报很长）
     next.textContent = i === steps.length - 1 ? t('tour.done') : t('tour.next');
     [...dots.children].forEach((d, k) => d.classList.toggle('on', k === i));
     place();
@@ -1189,7 +1341,9 @@ function tour() {
   addEventListener('keydown', key); addEventListener('resize', place);
 }
 // 读不了 localStorage（比如沙盒里）就不自动弹，免得每次打开都弹
-try { if (!localStorage.getItem(TOUR_KEY)) tour(); } catch {}
+function tourOnce() { try { if (!localStorage.getItem(TOUR_KEY)) tour(); } catch {} }
+// agent 填好设置、建好项目以后才打开网页，直接从总览开始引导；还没有扫描的文件夹（没用 agent）就先去设置页，保存后再引导
+if (D.settings.roots.length) tourOnce();
 // 由服务打开时，请它按需自动检查更新：关了自动检查或今天查过就不联网。查到新结果时只重画“更新”模块，不动别的模块里正在填、还没保存的表单
 // 服务为了秒开，给的是上次扫描的仓库数字（stale）：这里再要一份新的，有变化才悄悄换上。
 // 正在拖动或打字时不换，免得打断：服务已经记下新的扫描结果，下一次操作或刷新就会带回来
