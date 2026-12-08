@@ -1,0 +1,54 @@
+# 在线演示：用 demo.json 里编出来的数据生成 demo.html，发布到 GitHub Pages。
+# 每周重新生成一次，让演示里“最近 30 天”的日期跟着走。
+# docs/demo-analytics.html 里的统计代码只插进这个在线演示页，本地的看板从不带它。
+name: Demo site
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build demo page
+        run: |
+          python3 collect.py --demo
+          mkdir -p site
+          python3 - <<'EOF'
+          import pathlib
+          page = pathlib.Path("demo.html").read_text(encoding="utf-8")
+          snippet = pathlib.Path("docs/demo-analytics.html")
+          if snippet.exists():
+              assert page.count("</head>") == 1, "demo.html 里应该正好有一个 </head>"
+              page = page.replace("</head>", snippet.read_text(encoding="utf-8") + "</head>")
+          pathlib.Path("site/index.html").write_text(page, encoding="utf-8")
+          EOF
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
