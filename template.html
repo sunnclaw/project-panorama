@@ -77,6 +77,7 @@ svg text { fill: var(--text-2); font-size: 11px; }
 /* 停滞、超出上限、没有待办的标记，看板卡片和“需要回顾”共用 */
 .do-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0 24px; }
 .do-cols h4 { margin-top: 0; }
+.do-cols h4::first-letter { text-transform: uppercase; }
 .flag.next { background: var(--accent-soft); color: var(--accent); margin: 0 0 0 8px; }
 .flag { display: inline-block; font-size: 12px; padding: 0 8px; border-radius: 99px; background: var(--warn-soft); color: var(--warn); margin: 4px 4px 0 0; }
 .review { list-style: none; padding: 0; }
@@ -115,8 +116,6 @@ fieldset.edit { border: 0; padding: 0; margin: 0; }
 .check:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 ul { margin: 0; padding-left: 18px; }
 li { margin: 3px 0; }
-.blockers { background: var(--warn-soft); border-radius: 10px; padding: 10px 14px; margin-top: 14px; }
-.blockers h4 { margin-top: 0; color: var(--warn); }
 .rows { display: grid; grid-template-columns: max-content 1fr max-content; gap: 10px 12px; align-items: center; font-size: 13px; }
 .rows .bar { height: 12px; border-radius: 0 4px 4px 0; background: var(--s1); min-width: 2px; }
 .rows .stack { display: flex; gap: 2px; height: 12px; }
@@ -257,7 +256,7 @@ body.arranging .mod:not(.drag) { background-color: color-mix(in srgb, var(--surf
 <script>window.DATA = /*DATA*/null; window.STRINGS = /*STRINGS*/null; window.CHANGELOG = /*CHANGELOG*/null;</script>
 <script>
 // 页面数据。本地服务每次操作成功后返回新的完整状态，由 load() 换上，再 mount() 重画当前页
-let D, P, tracked, todos, EVENTS;
+let D, P, tracked, EVENTS;
 // 界面文字全在 strings.json（en / zh-CN / zh-TW 键名相同）。先看设置里的语言，空的就按浏览器首选语言选，不是这三种就用 English
 // 换语言要重新加载页面：模块标题、状态名这些在脚本开头就按 LANG 定好了。
 // 重新加载时带 ?cached，服务就不再扫描一遍仓库；加载完把它从地址栏去掉，之后手动刷新照常重新扫描
@@ -312,7 +311,6 @@ function load(data) {
   P = Object.fromEntries(Object.entries(D.projects).map(([id, p]) => [id, { ...p, todos: p.todos.filter(td => !td.done) }]));
   // 每个项目带上 collect.py 按关联路径汇总的数字
   tracked = Object.keys(P).map(id => ({ id, ...D.projectStats[id] })).sort((a, b) => (P[a.id].status !== 'active') - (P[b.id].status !== 'active'));
-  todos = tracked.flatMap(p => P[p.id].todos);
   // 每个项目的事件按时间排好：at 都是同一格式的 ISO 本地时间，按字符串比就是按时间比；同一时刻保持文件里的顺序
   EVENTS = {};
   for (const e of [...D.events].sort((a, b) => String(a.at ?? '') < String(b.at ?? '') ? -1 : String(a.at ?? '') > String(b.at ?? '') ? 1 : 0)) (EVENTS[e.project] ||= []).push(e);
@@ -401,34 +399,47 @@ function ring(done, total) {
 
 // ---------- 模块 ----------
 const MODS = {};
-const mod = (id, view, title, w, render) => MODS[id] = { id, view, title, w, render };
+const mod = (id, view, title, w, render, off = false) => MODS[id] = { id, view, title, w, render, off }; // off：默认不显示，从“添加模块”加
 
-// 停滞、超出上限、需要回顾、现在最该做的、当前阶段、最近一条事件都由 collect.py 算好（D.derived 等），页面只显示
+// 停滞、超出上限、需要回顾、现在最该做的、卡点、在等谁、一眼看全的数字、当前阶段、最近一条事件都由 collect.py 算好（D.derived 等），页面只显示
 const FLAG = { stalled: t('flag.stalled'), noTodos: t('flag.noTodos'), overLimit: t('flag.overLimit') };
 const flag = reason => el('span', { class: 'flag' }, FLAG[reason]);
 const projectLink = id => el('a', { href: '#project/' + encodeURIComponent(id) }, P[id].title);
 
-mod('kpi', 'overview', t('kpi.title'), 12, () => el('div', { class: 'kpis' }, [
-  [D.activeCount, t('kpi.active'), D.settings.activeLimit],
-  [todos.filter(mine).length, t('kpi.yours')],
-  [todos.length - todos.filter(mine).length, t('kpi.agent')],
-  [sum(D.repos.map(r => r.ahead || 0)), t('kpi.unpushed')],
-  [sum(D.repos.map(r => r.dirty)), t('kpi.dirty')],
-].map(([n, label, limit]) => {
+const kpis = rows => el('div', { class: 'kpis' }, rows.map(([n, label, limit]) => {
   const num = el('span', {}, '0'), b = el('b', limit != null && n > limit ? { class: 'warn' } : {}, num, limit != null ? ` / ${fmt(limit)}` : null);
   countUp(num, n); return el('div', { class: 'kpi' }, b, el('span', {}, label));
-})));
-
-// 常驻：停滞的、进行中但没有未完成待办的、超出进行中上限时全部进行中的
-mod('review', 'overview', t('review.title'), 6, () => D.needsReview.length
-  ? el('ul', { class: 'review' }, D.needsReview.map(r => el('li', {}, projectLink(r.project), ' ', r.reasons.map(flag))))
-  : el('div', { class: 'sub' }, t('review.empty')));
+}));
+// 后三个数字只算进行中的项目
+mod('kpi', 'overview', t('kpi.title'), 12, () => kpis([
+  [D.activeCount, t('kpi.active'), D.settings.activeLimit],
+  [D.kpi.you, t('kpi.yours')], [D.kpi.agent, t('kpi.agent')], [D.kpi.blockers, t('kpi.blockers')],
+]));
 
 // 两栏：你来办、可以交给 agent；每栏是每个进行中项目里归这一方的第一条没完成的待办
 mod('doNow', 'overview', t('doNow.title'), 6, () => el('div', { class: 'do-cols' }, [['you', t('doNow.you')], ['agent', t('doNow.agent')]].map(([side, label]) =>
   el('div', {}, el('h4', {}, label), D.doNow[side].length
     ? el('ol', { class: 'do-now' }, D.doNow[side].map(f => el('li', {}, f.text, el('div', { class: 'sub' }, projectLink(f.project)))))
     : el('div', { class: 'sub' }, t('doNow.empty'))))));
+
+// 所有进行中项目里没完成的挡路待办，按在等谁分组：你、agent、外部
+const WAIT = { you: t('waiting.you'), agent: t('waiting.agent'), external: t('waiting.external') };
+mod('blockers', 'overview', t('blockers.title'), 6, () => {
+  const groups = Object.entries(D.blockers).filter(([, list]) => list.length);
+  return groups.length ? el('div', { class: 'do-cols' }, groups.map(([who, list]) => el('div', {}, el('h4', {}, WAIT[who]),
+    el('ul', { class: 'review' }, list.map(f => el('li', {}, checkItem(f.project, 'todoDone', f.text), f.text, el('div', { class: 'sub' }, projectLink(f.project))))))))
+    : el('div', { class: 'sub' }, t('blockers.empty'));
+});
+
+// 常驻：停滞的、进行中但没有未完成待办的、超出进行中上限时全部进行中的
+mod('review', 'overview', t('review.title'), 6, () => D.needsReview.length
+  ? el('ul', { class: 'review' }, D.needsReview.map(r => el('li', {}, projectLink(r.project), ' ', r.reasons.map(flag))))
+  : el('div', { class: 'sub' }, t('review.empty')));
+
+mod('progress', 'overview', t('progress.title'), 6, () => tracked.filter(r => P[r.id].milestones.length).map(r => {
+  const p = P[r.id], done = p.milestones.filter(m => m.done).length, next = D.derived[r.id].stage;
+  return el('div', { class: 'prog' }, ring(done, p.milestones.length), el('div', {}, el('b', {}, p.title), el('div', { class: 'sub' }, next ? t('milestone.next', { name: next }) : t('milestone.allDone'))));
+}));
 
 mod('activity', 'overview', t('activity.title'), 12, () => {
   // 按项目分组：前 3 个项目各一种颜色，其余项目合一组，未归属的仓库合一组
@@ -460,38 +471,34 @@ mod('activity', 'overview', t('activity.title'), 12, () => {
   return [el('div', { class: 'legend' }, series.map(s => el('span', {}, el('i', { style: `background:${s.color}` }), `${s.name} ${fmt(sum(s.daily))}`))), svg];
 });
 
-mod('progress', 'overview', t('progress.title'), 6, () => tracked.filter(r => P[r.id].milestones.length).map(r => {
-  const p = P[r.id], done = p.milestones.filter(m => m.done).length, next = D.derived[r.id].stage;
-  return el('div', { class: 'prog' }, ring(done, p.milestones.length), el('div', {}, el('b', {}, p.title), el('div', { class: 'sub' }, next ? t('milestone.next', { name: next }) : t('milestone.allDone'))));
-}));
-
 mod('split', 'overview', t('split.title'), 6, () => {
   const rows = tracked.filter(r => P[r.id].todos.length), max = Math.max(...rows.map(r => P[r.id].todos.length));
   return [
     el('div', { class: 'legend' }, el('span', {}, el('i', { style: 'background:var(--s2)' }), t('split.yours')), el('span', {}, el('i', { style: 'background:var(--s1)' }), t('split.agent'))),
     el('div', { class: 'rows' }, rows.map((r, i) => {
-      const td = P[r.id].todos, you = td.filter(mine).length, ai = td.length - you;
+      const td = P[r.id].todos.filter(x => x.who !== 'external'), you = td.filter(mine).length, ai = td.length - you; // 等外部的不算在两边
       const stack = el('div', { class: 'stack growX', style: `--d:${i};width:${td.length / max * 100}%` }, el('i', { style: `flex:${you};background:var(--s2)` }), el('i', { style: `flex:${ai};background:var(--s1)` }));
       hover(stack, `${title(r)}\n${t('split.yours')}　${fmt(you)}\n${t('split.agent')}　${fmt(ai)}`);
       return [el('div', {}, title(r)), el('div', {}, stack), el('div', { class: 'sub' }, t('split.count', { you: fmt(you), ai: fmt(ai) }))];
     }))];
-});
+}, true);
 
 // ---------- 看板和项目详情 ----------
-const BY = { you: t('by.you'), agent: t('by.agent'), claude: 'Claude' }; // 旧数据里的 claude 照原样显示；别的名字（比如 codex）也原样显示
+const BY = { you: t('by.you'), agent: t('by.agent'), external: t('by.external'), claude: 'Claude' }; // 旧数据里的 claude 照原样显示；别的名字（比如 codex）也原样显示
 const EVENT = { statusChange: t('event.statusChange'), decision: t('event.decision'), milestoneDone: t('event.milestoneDone'), nextStepDone: t('event.nextStepDone'), todoDone: t('event.todoDone') };
 const eventText = e => e.type === 'statusChange' ? `${STATUS[e.from] || e.from} → ${STATUS[e.to] || e.to}` : e.text || '';
 const byTag = by => el('span', { class: 'by', 'data-by': by }, BY[by] || by);
-// 一个项目只有一个待办列表，按顺序显示；next 是下一步那一条
+// 一个项目只有一个待办列表，按顺序显示，每条带办的人和挡路标记；next 是下一步那一条
 const todoList = (id, list, next) => el('ul', { style: 'list-style:none;padding:0' }, list.map(td => el('li', {},
-  checkItem(id, 'todoDone', td.text), byTag(td.who), td.text, td === next ? el('span', { class: 'flag next' }, t('nextStep')) : null)));
+  checkItem(id, 'todoDone', td.text), byTag(td.who), td.text, td === next ? el('span', { class: 'flag next' }, t('nextStep')) : null, td.blocking ? el('span', { class: 'flag', style: 'margin-left:8px' }, t('flag.blocking')) : null)));
 
 // 一张项目卡片，看板上只用这一个函数画卡片，编辑控件也挂在这里（勾掉按钮是 position: relative，整张卡片照样能点开详情）
 function projectCard(id) {
-  const p = P[id], { stage, nextStep: next, latestEvent: last, stalled, overLimit } = D.derived[id];
-  return el('article', { class: 'pcard' + (stalled || overLimit ? ' warn' : ''), 'data-id': id },
+  const p = P[id], { stage, nextStep: next, waitingOn, latestEvent: last, stalled, overLimit } = D.derived[id];
+  return el('article', { class: 'pcard' + (stalled || overLimit || waitingOn.length ? ' warn' : ''), 'data-id': id },
     el('a', { class: 'ptitle', href: '#project/' + encodeURIComponent(id) }, p.title),
     stalled ? flag('stalled') : null, overLimit ? flag('overLimit') : null,
+    waitingOn.length ? el('span', { class: 'flag' }, [t('flag.blocked'), ...waitingOn.map(w => WAIT[w])].join(' · ')) : null, // 卡住的仍然是进行中
     next ? el('div', {}, checkItem(id, 'todoDone', next.text), el('span', { class: 'sub' }, t('nextStep') + ' '), next.text) : null,
     stage ? el('div', { class: 'sub' }, checkItem(id, 'milestoneDone', stage), t('milestone.next', { name: stage })) : null,
     last ? el('div', { class: 'sub' }, `${fmtDate(last.at || '')} · ${EVENT[last.type] || last.type} · ${eventText(last)}`) : null);
@@ -521,7 +528,6 @@ function projectDetail(id) {
     p.milestones.length ? [el('h4', {}, t('milestones')), el('ul', {}, p.milestones.map(m => el('li', { class: m.done ? 'done' : '' },
       m.done ? null : checkItem(id, 'milestoneDone', m.name), t(m.done ? 'milestone.done' : 'milestone.open', { name: m.name }))))] : null,
     p.todos.length ? [el('h4', {}, t('todos.title', { n: fmt(p.todos.length) })), todoList(id, p.todos, next)] : null,
-    p.blockers.length ? el('div', { class: 'blockers' }, el('h4', {}, t('blockers')), el('ul', {}, p.blockers.map(b => el('li', {}, b)))) : null,
     el('h4', {}, t('timeline')),
     events.length ? el('ol', { class: 'timeline' }, events.map(e => el('li', {},
       el('time', { datetime: e.at || '' }, fmtDate(e.at || '', { dateStyle: 'medium', timeStyle: 'short' })),
@@ -529,6 +535,8 @@ function projectDetail(id) {
       e.reason ? el('div', { class: 'sub' }, t('event.reason', { reason: e.reason })) : null)))
     : el('div', { class: 'sub' }, t('timeline.empty')));
 }
+
+mod('sync', 'repos', t('sync.title'), 12, () => kpis([[sum(D.repos.map(r => r.ahead || 0)), t('kpi.unpushed')], [sum(D.repos.map(r => r.dirty)), t('kpi.dirty')]]));
 
 mod('dirty', 'repos', t('dirty.title'), 12, () => {
   const list = D.unassigned.filter(r => r.dirty).sort((a, b) => b.dirty - a.dirty), max = list[0]?.dirty || 1;
@@ -670,7 +678,7 @@ function normalize(saved) {
     const all = Object.values(MODS).filter(m => m.view === v);
     // 任何模块都可以放到任何一页；off 是被移除的，留在列表里，这样它不会被当成新模块又加回来
     const kept = (saved?.[v] || []).filter((it, i, a) => MODS[it.id] && a.findIndex(o => o.id === it.id) === i).map(it => { const w = clamp(it.w | 0, 3, 12); return { id: it.id, w, h: it.h || null, x: it.x ? clamp(it.x | 0, 1, 13 - w) : null, off: !!it.off }; });
-    layout[v] = [...kept, ...all.filter(m => !kept.some(k => k.id === m.id)).map(m => ({ id: m.id, w: m.w, h: null, x: null, off: false }))]; // 新模块排在后面
+    layout[v] = [...kept, ...all.filter(m => !kept.some(k => k.id === m.id)).map(m => ({ id: m.id, w: m.w, h: null, x: null, off: m.off }))]; // 新模块排在后面；默认不显示的记成移除，“添加模块”里有
     // 没定过起始列的，按顺序从左往右排，一行放不下就从头开始
     let cur = 1;
     for (const it of layout[v]) if (!it.off) { if (!it.x) { if (cur + it.w > 13) cur = 1; it.x = cur; } cur = it.x + it.w; }

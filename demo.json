@@ -19,12 +19,12 @@
         { "name": "Submit for review", "done": false }
       ],
       "todos": [
-        { "text": "Decide the price tiers so the in-app purchases can be created", "who": "you", "done": false },
+        { "text": "Decide the price tiers so the in-app purchases can be created", "who": "you", "done": false, "blocking": true },
         { "text": "Sign the paid apps agreement and fill in tax details", "who": "you", "done": false },
+        { "text": "Wait for the store to approve the developer account", "who": "external", "done": false, "blocking": true },
         { "text": "Write the store description", "who": "agent", "done": true },
         { "text": "Make two sets of store screenshots", "who": "agent", "done": false }
-      ],
-      "blockers": ["In-app purchases can't be created until the price is set"]
+      ]
     },
     "paper-garden": {
       "title": "Paper Garden",
@@ -39,9 +39,9 @@
       "todos": [
         { "text": "Shoot the step photos for tutorials 4 to 10", "who": "you", "done": false },
         { "text": "Pick a search provider", "who": "you", "done": false },
-        { "text": "Add previous / next links to tutorial pages", "who": "agent", "done": false }
-      ],
-      "blockers": []
+        { "text": "Add previous / next links to tutorial pages", "who": "agent", "done": false },
+        { "text": "Wait for the photographer's quote for the cover shots", "who": "external", "done": false }
+      ]
     },
     "trail-log": {
       "title": "Trail Log",
@@ -53,9 +53,8 @@
         { "name": "Map view", "done": false }
       ],
       "todos": [
-        { "text": "Try two map tile providers and compare cost", "who": "agent", "done": false }
-      ],
-      "blockers": []
+        { "text": "Try two map tile providers and compare cost", "who": "agent", "done": false, "blocking": true }
+      ]
     },
     "moss-engine": {
       "title": "Moss Engine",
@@ -65,8 +64,7 @@
       "milestones": [],
       "todos": [
         { "text": "Profile the sprite batcher on the old laptop", "who": "you", "done": true }
-      ],
-      "blockers": ["Frame drops on integrated graphics, cause unknown"]
+      ]
     },
     "pocket-budget": {
       "title": "Pocket Budget",
@@ -74,8 +72,7 @@
       "status": "idea",
       "paths": [],
       "milestones": [],
-      "todos": [],
-      "blockers": []
+      "todos": []
     },
     "lantern-cli": {
       "title": "Lantern CLI",
@@ -86,8 +83,9 @@
         { "name": "Upload", "done": true },
         { "name": "Albums", "done": false }
       ],
-      "todos": [],
-      "blockers": ["The server's album API is still changing"]
+      "todos": [
+        { "text": "Wait for the server's album API to settle", "who": "external", "done": false, "blocking": true }
+      ]
     },
     "recipe-box": {
       "title": "Recipe Box",
@@ -98,8 +96,7 @@
         { "name": "Import the handwritten cards", "done": true },
         { "name": "Launch", "done": true }
       ],
-      "todos": [],
-      "blockers": []
+      "todos": []
     },
     "ink-blog": {
       "title": "Ink Blog",
@@ -107,8 +104,7 @@
       "status": "dropped",
       "paths": ["~/code/ink-blog"],
       "milestones": [],
-      "todos": [],
-      "blockers": []
+      "todos": []
     }
   },
   "events": [

@@ -17,8 +17,8 @@ def repo(name, last):
             "last": last, "lastSubject": "", "dirty": 0, "ahead": None, "groupAhead": None, "daily": [0] * collect.DAYS}
 
 
-def todo(text, who="you", done=False):
-    return {"text": text, "who": who, "done": done}
+def todo(text, who="you", done=False, blocking=None):
+    return {"text": text, "who": who, "done": done, **({} if blocking is None else {"blocking": blocking})}
 
 
 def project(status="active", todos=("写文案",), paths=(), milestones=()):
@@ -108,6 +108,10 @@ class NextStepTest(unittest.TestCase):
     def test_skips_todos_that_are_done(self):
         self.assertEqual(self.next_step([todo("定价", done=True), todo("写文案", "agent"), "提交审核"]), todo("写文案", "agent"))
 
+    def test_skips_todos_waiting_on_someone_else(self):
+        self.assertEqual(self.next_step([todo("等平台审核", "external"), todo("写文案", "agent"), "定价"]), todo("写文案", "agent"))
+        self.assertIsNone(self.next_step([todo("等平台审核", "external")]))
+
     def test_is_none_when_nothing_is_left(self):
         self.assertIsNone(self.next_step([]))
         self.assertIsNone(self.next_step([todo("定价", done=True)]))
@@ -126,9 +130,49 @@ class DoNowTest(unittest.TestCase):
             "agent": [{"project": "a", "text": "写文案"}, {"project": "b", "text": "比较地图服务"}],
         })
 
+    def test_todos_waiting_on_someone_else_are_in_neither_column(self):
+        s = state({"a": project(todos=[todo("等平台审核", "external", blocking=True), todo("等客服答复", "external")])})
+        self.assertEqual(s["doNow"], {"you": [], "agent": []})
+
     def test_only_active_projects_are_listed(self):
         s = state({status: project(status=status, todos=["别做", todo("也别做", "agent")]) for status in ("paused", "idea", "done", "dropped")})
         self.assertEqual(s["doNow"], {"you": [], "agent": []})
+
+
+class BlockersTest(unittest.TestCase):
+    def test_open_blocking_todos_of_active_projects_grouped_by_who_they_wait_on(self):
+        s = state({
+            "a": project(todos=[todo("等平台审核", "external", blocking=True), todo("签协议", blocking=True), "定价",
+                                todo("修登录", "agent", blocking=True), todo("拍照", blocking=True, done=True)]),
+            "b": project(todos=[todo("比较地图服务", "claude", blocking=True), todo("选字体", blocking=False)]),
+            "c": project(todos=["写文案"]),
+            "paused": project(status="paused", todos=[todo("等接口定稿", "external", blocking=True)]),
+        }, activeLimit=9)
+        self.assertEqual(list(s["blockers"]), ["you", "agent", "external"])  # 等你的排最前
+        self.assertEqual(s["blockers"], {
+            "you": [{"project": "a", "text": "签协议"}],
+            "agent": [{"project": "a", "text": "修登录"}, {"project": "b", "text": "比较地图服务"}],
+            "external": [{"project": "a", "text": "等平台审核"}],
+        })
+        self.assertEqual({pid: d["waitingOn"] for pid, d in s["derived"].items()},
+                         {"a": ["you", "agent", "external"], "b": ["agent"], "c": [], "paused": []})
+
+    def test_no_blockers_gives_three_empty_groups(self):
+        self.assertEqual(state({"a": project()})["blockers"], {"you": [], "agent": [], "external": []})
+
+    def test_a_blocked_project_still_counts_as_active_and_goes_over_the_limit(self):
+        s = state({"a": project(todos=[todo("签协议", blocking=True)]), "b": project()}, [event("a", 0), event("b", 0)], activeLimit=1)
+        self.assertEqual(s["activeCount"], 2)
+        self.assertEqual(s["needsReview"], [{"project": "a", "reasons": ["overLimit"]}, {"project": "b", "reasons": ["overLimit"]}])
+
+    def test_at_a_glance_counts_only_open_todos_of_active_projects(self):
+        s = state({
+            "a": project(todos=["定价", todo("签协议", blocking=True), todo("拍照", done=True), todo("写文案", "agent"), todo("等平台审核", "external", blocking=True)]),
+            "b": project(todos=[todo("比较地图服务", "claude", blocking=True)]),
+            "paused": project(status="paused", todos=["别算", todo("也别算", "agent", blocking=True)]),
+            "idea": project(status="idea", todos=[todo("更别算", blocking=True)]),
+        })
+        self.assertEqual(s["kpi"], {"you": 2, "agent": 2, "blockers": 3})
 
 
 class CardFieldsTest(unittest.TestCase):

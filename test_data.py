@@ -107,6 +107,50 @@ class DataFolderTest(unittest.TestCase):
             {"text": "写文案", "who": "you", "done": False},
         ])
 
+    def test_old_blockers_become_blocking_todos_after_the_existing_ones(self):
+        old = self.write_projects({
+            "a": {"status": "active", "nextStep": "定价", "blockers": ["等设计稿", " ", "写文案", "等设计稿"], "todos": [
+                {"text": "写文案", "who": "agent", "done": False},
+                {"text": "等设计稿", "who": "you", "done": True},  # 做完的那条不算，卡点还在就另加一条
+            ]},
+            "b": {"status": "idea", "blockers": []},
+            "c": {"status": "idea", "blockers": None},
+        })
+        projects = collect.load_data(self.data)[1]
+        self.assertEqual(projects["a"]["todos"], [
+            {"text": "定价", "who": "you", "done": False},
+            {"text": "写文案", "who": "agent", "done": False, "blocking": True},  # 文字相同：不多出一条，只加上挡路标记
+            {"text": "等设计稿", "who": "you", "done": True},
+            {"text": "等设计稿", "who": "you", "done": False, "blocking": True},
+        ])
+        self.assertEqual((projects["b"]["todos"], projects["c"]["todos"]), ([], []))
+        self.assertFalse(any("blockers" in p or "nextStep" in p for p in projects.values()))
+        self.assertEqual(self.saved(), projects)
+        [backup] = self.backups()  # 下一步和卡点在同一次升级里转换，只留一份备份
+        self.assertEqual(backup.read_text(encoding="utf-8"), old)
+        self.assertEqual(collect.load_data(self.data)[1], projects)  # 再读一次不再动
+        self.assertEqual(len(self.backups()), 1)
+
+    def test_blockers_not_a_list_of_strings_are_rejected_and_nothing_is_written(self):
+        for bad in ("等设计稿", [1], {"text": "x"}):
+            with self.subTest(blockers=bad):
+                text = self.write_projects({"a": {"blockers": bad}})
+                with self.assertRaisesRegex(ValueError, "项目 a 的 blockers"):
+                    collect.load_data(self.data)
+                self.assertEqual((self.data / "projects.json").read_text(encoding="utf-8"), text)
+                self.assertEqual(self.backups(), [])
+
+    def test_who_and_blocking_are_checked(self):
+        collect.init_data(self.data, self.legacy)
+        good = [{"text": "等平台审核", "who": "external", "done": False, "blocking": True}, {"text": "x", "who": "you", "done": False, "blocking": False}]
+        (self.data / "projects.json").write_text(json.dumps({"a": {"todos": good}}), encoding="utf-8")
+        self.assertEqual(collect.load_data(self.data)[1]["a"]["todos"], good)
+        for bad in ({"who": "外部"}, {"who": "someone"}, {"blocking": "yes"}, {"blocking": 1}):
+            with self.subTest(bad):
+                (self.data / "projects.json").write_text(json.dumps({"a": {"todos": [{"text": "x", "who": "you", "done": False, **bad}]}}), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "项目 a 的 todos.*external.*blocking"):
+                    collect.load_data(self.data)
+
     def test_data_already_in_the_new_format_is_left_alone(self):
         text = self.write_projects({"a": {"status": "active", "todos": [{"text": "定价", "who": "you", "done": False}]}})
         collect.load_data(self.data)
@@ -227,8 +271,9 @@ class DataFolderTest(unittest.TestCase):
         self.assertEqual(tide["status"], "active")
         self.assertEqual(projects["moss"]["status"], "paused")
         self.assertEqual(tide["milestones"], [{"name": "功能开发", "done": True}, {"name": "定价", "done": False}])
-        self.assertEqual(tide["blockers"], ["定价没定"])
-        self.assertEqual(tide["todos"], [{"text": "拍板价格", "who": "you", "done": False}, {"text": "写文案", "who": "agent", "done": False}])
+        self.assertNotIn("blockers", tide)  # 旧卡点变成挡路的待办
+        self.assertEqual(tide["todos"], [{"text": "拍板价格", "who": "you", "done": False}, {"text": "写文案", "who": "agent", "done": False},
+                                         {"text": "定价没定", "who": "you", "done": False, "blocking": True}])
         self.assertEqual([pathlib.Path(p).expanduser() for p in tide["paths"]], [root / "tide-notes"])
         self.assertEqual(projects["moss"]["paths"], [])
         self.assertNotIn("stage", tide)

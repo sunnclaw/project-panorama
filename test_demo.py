@@ -31,7 +31,12 @@ class DemoTest(unittest.TestCase):
         self.assertTrue(s["unassigned"] and any(r["dirty"] for r in s["unassigned"]))
         self.assertTrue(s["others"])
         self.assertTrue(s["doNow"]["you"] and s["doNow"]["agent"])  # “现在最该做的”两栏都有内容
-        self.assertFalse(any("nextStep" in p for p in s["projects"].values()))
+        self.assertTrue(all(s["blockers"].values()), s["blockers"])  # “卡点”三组都有内容
+        self.assertTrue(any(d["waitingOn"] for d in s["derived"].values()))
+        todos = [t for p in s["projects"].values() for t in p["todos"]]
+        self.assertTrue(any(t["who"] == "external" and not t.get("blocking") for t in todos))  # 等外部、但不挡路的事也有
+        self.assertTrue(any(p["status"] == "paused" and any(t.get("blocking") for t in p["todos"]) for p in s["projects"].values()))  # 暂停项目的不进模块
+        self.assertFalse(any("nextStep" in p or "blockers" in p for p in s["projects"].values()))
         self.assertTrue(s["settings"]["roots"])  # 空的话页面会直接跳去设置页
         self.assertTrue(any(p["milestones"] for p in s["projects"].values()))
         self.assertTrue(any(p["todos"] for p in s["projects"].values()))

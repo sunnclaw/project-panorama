@@ -16,8 +16,7 @@ Code folder: `<code folder>` (`collect.py`, `serve.py`). Data folder: `<data fol
   - `status`: one of `"idea"`, `"active"`, `"paused"`, `"done"`, `"dropped"`
   - `paths`: linked repos or plain folders, `~` allowed
   - `milestones`: `[{ "name": "...", "done": false }]`; the first one not done is the current stage
-  - `todos`: `[{ "text": "...", "who": "you" | "agent", "done": false }]`, an ordered list: the first one not done is the project's next step, so every active project should have at least one open to-do. There is no separate `nextStep` field any more; never write one. (Older files may say `"claude"` for `who`; treat it as `"agent"` and leave it as it is.)
-  - `blockers`: `["..."]`
+  - `todos`: `[{ "text": "...", "who": "you" | "agent" | "external", "done": false, "blocking": true }]`, an ordered list. `who` says who does it; `"external"` is for things someone else has to do (a store review, a reply from support). The first one not done that is for the user or the agent is the project's next step, so every active project should have at least one open to-do. `blocking` is optional: `true` means the project cannot move on until this is done. An open blocking to-do is a blocker, and its `who` is who the project is waiting on. There are no separate `nextStep` or `blockers` fields any more; never write them. (Older files may say `"claude"` for `who`; treat it as `"agent"` and leave it as it is.)
 - `events.jsonl`: the timeline, one JSON object per line, append only. Never edit or delete existing lines. Each event has:
   - `project`: project id
   - `at`: local time, ISO 8601 without time zone, e.g. `"2026-12-07T09:30:00"`
@@ -34,7 +33,7 @@ Steps:
    - Get the current state with derived results, from the code folder (on Windows set `PYTHONIOENCODING=utf-8`):
 
      ```bash
-     python3 -c "import collect, json, pathlib; s = collect.load_state(pathlib.Path('<data folder>').expanduser()); print(json.dumps({'needsReview': s['needsReview'], 'doNow': s['doNow'], 'activeCount': s['activeCount'], 'projectStats': {k: {**v, 'daily': sum(v['daily'] or [])} for k, v in s['projectStats'].items()}, 'unassigned': [{'path': r['path'], 'last': r['last'], 'commits30d': sum(r['daily']), 'dirty': r['dirty']} for r in s['unassigned']]}, ensure_ascii=False, indent=1))"
+     python3 -c "import collect, json, pathlib; s = collect.load_state(pathlib.Path('<data folder>').expanduser()); print(json.dumps({'needsReview': s['needsReview'], 'doNow': s['doNow'], 'blockers': s['blockers'], 'activeCount': s['activeCount'], 'projectStats': {k: {**v, 'daily': sum(v['daily'] or [])} for k, v in s['projectStats'].items()}, 'unassigned': [{'path': r['path'], 'last': r['last'], 'commits30d': sum(r['daily']), 'dirty': r['dirty']} for r in s['unassigned']]}, ensure_ascii=False, indent=1))"
      ```
 
    - For repos with activity, look at `git -C <path> log --since=yesterday --all --format='%h %cd %s' --date=short` and `git -C <path> status --short`.
@@ -45,15 +44,16 @@ Steps:
    - A milestone or to-do was finished: set `done: true` and append a `milestoneDone` or `todoDone` event with `by: "agent"`.
    - A project's status clearly changed (for example work has stopped and the user said so): change `status` and append a `statusChange` event with `from`, `to`, `by: "agent"` and a `reason`.
    - The user made a decision in a session (cut a feature, changed direction): append a `decision` event with `by: "agent"`.
-   - Keep each active project's to-dos in the order they should be done, so the first open one really is the next step. "Do now" (`doNow` in the state above, one list for the user and one for the agent) is built from the first open to-do of each side in every active project.
-   - Add new blockers and to-dos, merge duplicate to-dos, remove resolved blockers. Edits like these, and reordering, don't get events.
+   - Keep each active project's to-dos in the order they should be done, so the first open one really is the next step. "Do now" (`doNow` in the state above, one list for the user and one for the agent) is built from the first open to-do of each side in every active project; to-dos for `"external"` are never in it.
+   - Keep the blocking marks true: set `blocking: true` on a to-do the project is stuck on, and take the mark off when it no longer blocks. Something the project is waiting for from someone else is a to-do with `who: "external"`. `blockers` in the state above lists the open blocking to-dos of active projects, grouped by who they wait on.
+   - Add new to-dos and merge duplicate to-dos. Edits like these, and reordering, don't get events.
    - **Never create a project.** If one of your own repos in `unassigned` has recent activity, propose a new project in the briefing (suggested title, status and which paths to link) and let the user decide.
 3. **Refresh the dashboard.** From the code folder run `python3 collect.py --data <data folder>` and check that it printed a repo count and no error.
 4. **Write `briefings/<today>.md`**, no longer than one screen, in the language from `settings.json`. If `language` is `""`, use the language the projects are written in. Include:
    - one sentence on the overall picture;
    - what changed since yesterday (one or two lines per project; skip projects with no change);
    - the three things that matter most today, saying which the user must do and which the agent can do;
-   - new or unresolved blockers;
+   - new or unresolved blockers, those waiting on the user first;
    - risks to flag (for example many unpushed commits);
    - proposed new projects, if any (see step 2).
    - **On Mondays only**, add a review section: go through every entry in `needsReview` (stalled projects, active projects with no open to-do, and all active projects when there are more than `activeLimit`) and suggest what to do with each: a first to-do, pausing, or dropping. Don't change their status yourself.

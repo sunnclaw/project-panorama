@@ -48,9 +48,10 @@ SCAN_WORKERS = 16  # 同时扫描的仓库数；线程只是等 git 子进程，
 #   status      "idea" | "active" | "paused" | "done" | "dropped"
 #   paths       关联的路径列表（仓库或普通文件夹），可以用 ~
 #   milestones  [{ "name": "...", "done": false }]，第一个没完成的就是当前阶段
-#   todos       [{ "text": "...", "who": "you" | "agent", "done": false }]，有顺序：列表里的先后就是待办的先后，
-#               第一条没完成的就是下一步（见 docs/adr/0004）。旧数据里的 "claude" 仍然接受，等同 "agent"
-#   blockers    ["..."]，卡点
+#   todos       [{ "text": "...", "who": "you" | "agent" | "external", "done": false, "blocking": true }]，有顺序：
+#               列表里的先后就是待办的先后，第一条没完成、且不是外部办的就是下一步（见 docs/adr/0004）。
+#               "external" 是要等别人的事；blocking 可以不写，写 true 表示挡路：没完成的挡路待办就是卡点（见 docs/adr/0005）。
+#               旧数据里的 "claude" 仍然接受，等同 "agent"
 #
 # events.jsonl  事件，一行一个 JSON 对象，只追加、不修改：
 #   project  项目 id
@@ -63,14 +64,14 @@ SCAN_WORKERS = 16  # 同时扫描的仓库数；线程只是等 git 子进程，
 DATA_DIR = "~/.project-panorama"
 SETTINGS, PROJECTS, EVENTS, PAGE = "settings.json", "projects.json", "events.jsonl", "index.html"
 STATUSES = ("idea", "active", "paused", "done", "dropped")
-WHO = ("you", "agent", "claude")  # "claude" 是 v0.2.2 及之前的写法，继续接受
+WHO = ("you", "agent", "external", "claude")  # "claude" 是 v0.2.2 及之前的写法，继续接受
 MAX_STALLED_DAYS = 36500  # 再大 today - timedelta 会越过公元 1 年，derive() 崩；页面从数据里的 maxStalledDays 读
 LANGUAGES = tuple(json.loads((HERE / "strings.json").read_text(encoding="utf-8")))  # 文案表里有的语言就是支持的语言
 DEFAULT_SETTINGS = {
     "boardName": "", "language": "", "activeLimit": 3, "stalledDays": 14,
     "roots": [], "owners": [], "autoCheckUpdates": True, "lastUpdateCheck": None,
 }
-DEFAULT_PROJECT = {"tagline": "", "status": "idea", "paths": [], "milestones": [], "todos": [], "blockers": []}
+DEFAULT_PROJECT = {"tagline": "", "status": "idea", "paths": [], "milestones": [], "todos": []}
 
 
 def write_atomic(path, text):
@@ -135,11 +136,11 @@ def init_data(data_dir, legacy_notes):
 
 
 def import_notes(notes, repos):
-    """把 v0.1 的 notes.json 换成 (要改的设置, 项目)。丢掉 stage、focus、updated；扫描到的同名仓库作为关联路径。"""
+    """把 v0.1 的 notes.json 换成 (要改的设置, 项目)。丢掉 stage、focus、updated；扫描到的同名仓库作为关联路径；卡点变成挡路的待办。"""
     settings = {k: notes[k] for k in ("roots", "owners") if k in notes}
     projects = {}
     for pid, p in notes.get("projects", {}).items():
-        projects[pid] = {
+        projects[pid] = migrate_project(pid, {
             "title": p.get("title", pid),
             "tagline": p.get("tagline", ""),
             "status": p.get("status") if p.get("status") in STATUSES else "idea",
@@ -148,8 +149,8 @@ def import_notes(notes, repos):
             "milestones": [{"name": str(m.get("name", "")), "done": bool(m.get("done"))} for m in p.get("milestones", [])],
             "todos": [{"text": str(t.get("text", "")), "who": "you" if t.get("who") in ("你", "you") else "agent", "done": bool(t.get("done"))}
                       for t in p.get("todos", [])],
-            "blockers": p.get("blockers", []),
-        }
+            "blockers": [str(b) for b in p.get("blockers", [])],
+        })
     return settings, projects
 
 
@@ -167,7 +168,8 @@ def is_list_of(v, shape):
 
 
 MILESTONE = {"name": lambda v: isinstance(v, str), "done": lambda v: isinstance(v, bool)}
-TODO = {"text": lambda v: isinstance(v, str), "who": lambda v: v in WHO, "done": lambda v: isinstance(v, bool)}
+TODO = {"text": lambda v: isinstance(v, str), "who": lambda v: v in WHO, "done": lambda v: isinstance(v, bool),
+        "blocking": lambda v: v is None or isinstance(v, bool)}
 
 
 def read_settings(raw):
@@ -194,7 +196,7 @@ def read_project(pid, raw):
         ("status", p["status"] in STATUSES, f"只能是 {' / '.join(STATUSES)}"),
         ("paths", is_str_list(p["paths"]), "必须是路径字符串的列表，如 [\"D:/Dev/x\"]"),
         ("milestones", is_list_of(p["milestones"], MILESTONE), "必须是 [{\"name\": \"...\", \"done\": false}] 这样的列表"),
-        ("todos", is_list_of(p["todos"], TODO), "必须是 [{\"text\": \"...\", \"who\": \"you\" 或 \"agent\", \"done\": false}] 这样的列表"),
+        ("todos", is_list_of(p["todos"], TODO), "必须是 [{\"text\": \"...\", \"who\": \"you\"、\"agent\" 或 \"external\", \"done\": false}] 这样的列表，blocking 不写或写 true / false"),
     ]
     for key, ok, rule in rules:
         if not ok:
@@ -203,21 +205,28 @@ def read_project(pid, raw):
 
 
 def migrate_project(pid, p):
-    """v0.3 及之前的项目换成新格式：nextStep 有内容就变成排第一的待办（由你办）；
-    和某条没完成的待办文字完全相同时不重复添加，只把那一条挪到最前。p 已经过 read_project 校验。"""
-    if "nextStep" not in p:
+    """v0.3 及之前的项目换成新格式，p 已经过 read_project 校验。文字相同只和没完成的待办比。
+    nextStep 有内容就变成排第一的待办（由你办）；和某条待办文字完全相同时不重复添加，只把那一条挪到最前。
+    blockers 里每条变成挡路的待办（由你办），排在原有待办之后；文字完全相同时只给那一条加上挡路标记。"""
+    if "nextStep" not in p and "blockers" not in p:
         return p
-    step = "" if p["nextStep"] is None else p["nextStep"]  # 手改写成 null：当作没有下一步
+    step, blockers = p.get("nextStep") or "", p.get("blockers") or []  # 手改写成 null：当作没有
     if not isinstance(step, str):
         raise ValueError(f"{PROJECTS}：项目 {pid} 的 nextStep 是 {step!r}，必须是字符串（这个字段已经取消，删掉它也行）")
-    p = {k: v for k, v in p.items() if k != "nextStep"}
-    step, todos = step.strip(), p["todos"]
-    if not step:
-        return p
-    i = next((i for i, t in enumerate(todos) if not t["done"] and t["text"].strip() == step), None)
-    if i is None:
-        return {**p, "todos": [{"text": step, "who": "you", "done": False}, *todos]}
-    return {**p, "todos": [todos[i], *todos[:i], *todos[i + 1:]]}
+    if not is_str_list(blockers):
+        raise ValueError(f"{PROJECTS}：项目 {pid} 的 blockers 是 {blockers!r}，必须是字符串的列表（这个字段已经取消，删掉它也行）")
+    todos = list(p["todos"])
+    same = lambda text: next((i for i, t in enumerate(todos) if not t["done"] and t["text"].strip() == text), None)
+    if step.strip():
+        i = same(step.strip())
+        todos.insert(0, {"text": step.strip(), "who": "you", "done": False} if i is None else todos.pop(i))
+    for text in filter(None, (b.strip() for b in blockers)):
+        i = same(text)
+        if i is None:
+            todos.append({"text": text, "who": "you", "done": False, "blocking": True})
+        else:
+            todos[i] = {**todos[i], "blocking": True}
+    return {**{k: v for k, v in p.items() if k not in ("nextStep", "blockers")}, "todos": todos}
 
 
 def load_data(data_dir):
@@ -383,7 +392,8 @@ def demo_state():
 
 
 def derive(settings, projects, events, stats, today):
-    """派生规则（页面只显示，不再自己算）：每个项目的当前阶段、下一步、最近一条事件、停滞、超出上限。"""
+    """派生规则（页面只显示，不再自己算）：每个项目的当前阶段、下一步、在等谁、最近一条事件、停滞、超出上限；
+    现在最该做的、卡点、一眼看全的数字只算进行中的项目。"""
     cutoff = (today - datetime.timedelta(settings["stalledDays"])).isoformat()
     latest = {}
     for e in events:  # 同一时刻的取文件里靠后的一条；at 都是 ISO 本地时间，按字符串比就是按时间比
@@ -392,13 +402,17 @@ def derive(settings, projects, events, stats, today):
     active = [pid for pid, p in projects.items() if p["status"] == "active"]
     over = len(active) > settings["activeLimit"]
     derived, review, do_now = {}, [], {"you": [], "agent": []}
+    blockers = {"you": [], "agent": [], "external": []}  # 按在等谁分组，等你的排最前
+    kpi = {"you": 0, "agent": 0, "blockers": 0}
     for pid, p in projects.items():
         last_event = str(latest.get(pid, {}).get("at") or "")[:10]
         is_active = p["status"] == "active"
-        todo = [t for t in p["todos"] if not t["done"]]
+        todo = [{**t, "who": "agent" if t["who"] == "claude" else t["who"]} for t in p["todos"] if not t["done"]]  # 旧写法 claude 就是 agent
+        blocking = [t for t in todo if t.get("blocking")] if is_active else []  # 没完成的挡路待办就是卡点
         derived[pid] = {
             "stage": next((m["name"] for m in p["milestones"] if not m.get("done")), None),
-            "nextStep": next((t for t in todo if t["who"] != "external"), None),  # 等外部的事不算下一步
+            "nextStep": next((t for t in p["todos"] if not t["done"] and t["who"] != "external"), None),  # 等外部的事不算下一步
+            "waitingOn": [who for who in blockers if any(t["who"] == who for t in blocking)],  # 不为空就是卡住；卡住的仍然是进行中
             "latestEvent": latest.get(pid),
             # 最后活动（提交，或普通文件夹的修改日期）和最近一条事件都早于期限才算停滞；两样都没有也算
             "stalled": is_active and not any(d and d >= cutoff for d in (stats[pid]["last"], last_event)),
@@ -408,13 +422,19 @@ def derive(settings, projects, events, stats, today):
         if any(flags.values()):
             review.append({"project": pid, "reasons": [k for k, v in flags.items() if v]})
         for side, column in do_now.items() if is_active else ():  # 每栏取这个项目里归这一方的第一条
-            first = next((t for t in todo if t["who"] == side or (side == "agent" and t["who"] == "claude")), None)
-            if first:
-                column.append({"project": pid, "text": first["text"]})
+            mine = [t for t in todo if t["who"] == side]
+            kpi[side] += len(mine)
+            if mine:
+                column.append({"project": pid, "text": mine[0]["text"]})
+        for t in blocking:
+            blockers[t["who"]].append({"project": pid, "text": t["text"]})
+        kpi["blockers"] += len(blocking)
     return {
         "derived": derived,
         "needsReview": review,
         "doNow": do_now,
+        "blockers": blockers,
+        "kpi": kpi,
         "activeCount": len(active),
     }
 

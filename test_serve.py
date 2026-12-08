@@ -116,6 +116,17 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(body["state"]["doNow"], {"you": [{"project": "moss", "text": "写文案"}], "agent": []})
         self.assertIn('"doNow": {"you": [{"project": "moss", "text": "写文案"}]', (self.data / "index.html").read_text(encoding="utf-8"))  # 静态网页也有
 
+    def test_a_blocking_todo_leaves_the_blockers_when_checked_off(self):
+        collect.write_json(self.data / "projects.json", {"moss": {"title": "Moss", "status": "active", "todos": [
+            {"text": "签协议", "who": "you", "done": False, "blocking": True}, {"text": "写文案", "who": "agent", "done": False}]}})
+        state = self.request("/api/state")[1]
+        self.assertEqual(state["blockers"]["you"], [{"project": "moss", "text": "签协议"}])
+        self.assertEqual(state["derived"]["moss"]["waitingOn"], ["you"])
+        _, body = self.request("/api/action", {"type": "todoDone", "project": "moss", "text": "签协议"})
+        self.assertEqual(body["state"]["blockers"], {"you": [], "agent": [], "external": []})
+        self.assertEqual(body["state"]["derived"]["moss"]["waitingOn"], [])
+        self.assertEqual(self.project()["todos"][0], {"text": "签协议", "who": "you", "done": True, "blocking": True})
+
     def test_writing_or_finishing_a_next_step_is_no_longer_an_action(self):
         collect.write_json(self.data / "projects.json", {"moss": {"title": "Moss", "status": "active", "todos": [{"text": "定价", "who": "you", "done": False}]}})
         before = self.files()
