@@ -98,10 +98,10 @@ button.flag:focus-visible { outline: 2px solid var(--accent); outline-offset: 1p
 .sortable { cursor: grab; user-select: none; -webkit-user-select: none; } /* 按住是拖，不是选字 */
 .pcard.sortable .ptitle { -webkit-user-drag: none; }
 .sortable:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
-/* 拎起来的那一条：浮在最上面，略微放大、歪一点、带投影；位置由 translate 跟着指针走，transform 只管放大和歪 */
+/* 拎起来的那一条：浮在最上面，略微放大、带投影；位置由 translate 跟着指针走，transform 只管放大 */
 .lifted { position: fixed !important; z-index: 7; margin: 0 !important; pointer-events: none; background: var(--surface); border-radius: 10px; box-shadow: var(--lift);
-  transform: scale(1.03) rotate(1.2deg); transition: transform .2s var(--ease), box-shadow .2s; }
-.todos li.lifted { transform: scale(1.015) rotate(.4deg); }
+  transform: scale(1.02); transition: transform .2s var(--ease), box-shadow .2s; }
+.todos li.lifted { transform: scale(1.01); }
 .slot { list-style: none; border: 1.5px dashed color-mix(in srgb, var(--accent) 50%, var(--line)); background: var(--accent-soft); border-radius: 10px; opacity: .75; }
 body.lifting, body.lifting * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
 @media (prefers-reduced-motion: reduce) { .lifted { transform: none; transition: none; } }
@@ -155,7 +155,7 @@ tr { transition: background .2s; }
 tr:hover td { background: color-mix(in srgb, var(--accent-soft) 50%, transparent); }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 /* 看板：五列，每列是一个 <details>，“完成”“放弃”默认收起只显示数量 */
-.board { display: flex; gap: 12px; align-items: flex-start; overflow-x: auto; }
+.board { display: flex; gap: 12px; align-items: stretch; overflow-x: auto; } /* 各列一样高：卡片拖进拖出时，列的底框不跟着伸缩 */
 .col { flex: 1 1 0; min-width: 190px; background: var(--bg); border-radius: 12px; padding: 8px; }
 .col:not([open]) { flex: none; min-width: 0; }
 .col summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 2px 4px; white-space: nowrap; }
@@ -187,7 +187,6 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .todos li.sortable:hover { background: var(--bg); }
 .edit button.flag { padding: 3px 12px; border-radius: 99px; border-color: transparent; margin: 0; }
 .col.over { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }
-.board + .sub { margin-top: 10px; }
 .detail a { color: var(--accent); text-decoration: none; }
 .detail li.done { color: var(--text-2); }
 ol.timeline { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--line); }
@@ -377,7 +376,13 @@ document.getElementById('mode').textContent = t(D.served ? 'mode.editable' : 'mo
 // 服务返回的错误代码按 error.<代码> 查文案，查不到就用通用的“没保存成功”
 const errorText = code => t(Object.hasOwn(window.STRINGS[LANG], `error.${code}`) ? `error.${code}` : 'error.dataError', { max: fmt(D.maxStalledDays) });
 // 发一个操作给本地服务（检查更新发到 /api/check-updates）；成功就换上服务返回的新状态、用 redraw 重画（默认整个当前页，详情还开着），返回 null；失败返回给用户看的错误文字
-async function act(action, path = '/api/action', redraw = mount) {
+// 数据变了但页面上的模块没变：只换每个模块里的内容。整页重画会重放入场动画，看起来就是闪一下
+function refresh() {
+  if (detail || !grid.querySelector('.mod')) return mount();
+  for (const sec of grid.querySelectorAll('.mod')) sec.querySelector('.mbody').replaceWith(el('div', { class: 'mbody' }, MODS[sec.dataset.id].render()));
+  arrange();
+}
+async function act(action, path = '/api/action', redraw = refresh) {
   try {
     const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action) });
     const b = await r.json().catch(() => ({}));
@@ -474,7 +479,7 @@ function celebrate() {
 // 成功后把键盘焦点放回同一条（或它上面的同一个按钮），不用鼠标也能连着调
 async function change(action, key, ctl) {
   const err = await act(action);
-  if (err) { mount(); alert(err); }
+  if (err) { refresh(); alert(err); }
   const row = ctl && [...grid.querySelectorAll('[data-key]')].find(e => e.dataset.key === key);
   if (row) (ctl === 'row' ? row : row.querySelector(`[data-ctl="${ctl}"]`))?.focus();
 }
@@ -484,7 +489,8 @@ async function change(action, key, ctl) {
 function lift(item, e, boxAt, done) {
   if (e.button || e.pointerType === 'touch' || e.target.closest('button, input, select')) return;
   const home = item.parentNode, scope = item.closest('.board') || home;
-  let slot, box = home, from, last = e, quiet = 0, raf = 0;
+  let slot, box = home, from, last = e, raf = 0;
+  const frames = scope === home ? [scope] : [scope, ...scope.children]; // 拖的过程中这些框的高度只许变大不许变小，不然卡片一离开，下面的框就跟着一缩一放
   const keyed = c => [...c.children].filter(k => k !== item && k.dataset.key != null);
   const nextKey = () => { let n = slot.nextElementSibling; while (n && (n === item || n.dataset.key == null)) n = n.nextElementSibling; return n?.dataset.key ?? null; };
   // 占位框换位置时，受影响的条目从原来的位置滑到新位置
@@ -499,10 +505,12 @@ function lift(item, e, boxAt, done) {
     const to = boxAt(last) || box;
     if (to !== box) { box.classList.remove('over'); box = to; }
     box.classList.toggle('over', box !== home);
-    if (box.open === false || performance.now() < quiet) return; // 收起的列放不进占位框，只把整列标亮；别的条目还在滑的时候先不换位，免得来回跳
-    const after = keyed(box).find(k => last.clientY < k.getBoundingClientRect().top + k.offsetHeight / 2) || null;
+    if (box.open === false) return; // 收起的列放不进占位框，只把整列标亮
+    // 落点按“没有占位框时”各条的位置算，而且用排版位置（不受滑动动画影响）：占位框自己挪动不会改变判断，就不会来回跳
+    const top = box.getBoundingClientRect().top - box.offsetTop, gap = slot.offsetHeight + parseFloat(getComputedStyle(slot).marginTop) + parseFloat(getComputedStyle(slot).marginBottom);
+    const after = keyed(box).find(k => last.clientY < top + k.offsetTop - (slot.parentNode === box && slot.compareDocumentPosition(k) & 4 ? gap : 0) + k.offsetHeight / 2) || null;
     if (slot.parentNode === box && (after?.dataset.key ?? null) === nextKey()) return;
-    slide(() => box.insertBefore(slot, after)); quiet = performance.now() + 140;
+    slide(() => box.insertBefore(slot, after));
   };
   const tick = () => { // 拖到窗口上下边缘时页面跟着滚，长列表也能一口气拖到头
     const edge = last.clientY < 70 ? -1 : last.clientY > innerHeight - 70 ? 1 : 0;
@@ -515,6 +523,7 @@ function lift(item, e, boxAt, done) {
     from = item.getBoundingClientRect(); getSelection().removeAllRanges();
     slot = el(item.tagName.toLowerCase(), { class: 'slot', 'aria-hidden': 'true' });
     Object.assign(slot.style, { height: from.height + 'px', margin: getComputedStyle(item).margin });
+    for (const f of frames) f.style.minHeight = f.offsetHeight + 'px';
     home.insertBefore(slot, item.nextSibling);
     Object.assign(item.style, { left: from.left + 'px', top: from.top + 'px', width: from.width + 'px', height: from.height + 'px' });
     item.classList.add('lifted'); document.body.classList.add('lifting');
@@ -532,6 +541,7 @@ function lift(item, e, boxAt, done) {
     const land = () => {
       if (open) slot.parentNode.insertBefore(item, slot);
       slot.remove(); item.classList.remove('lifted'); item.style.cssText = '';
+      for (const f of frames) f.style.minHeight = '';
       if (!cancelled) done(box, before);
     };
     // 落下：滑进占位框，稍微过头再回正；放进收起的列时缩进那一列
@@ -711,9 +721,9 @@ function boardCard(card, id, order) {
   };
   const setStatus = async (to, before) => {
     const risk = statusRisk(id, to);
-    if (risk && !confirm(risk)) return mount();
+    if (risk && !confirm(risk)) return refresh();
     const err = await act({ type: 'statusChange', project: id, status: to, reason: '' });
-    if (err) { mount(); return alert(err); }
+    if (err) { refresh(); return alert(err); }
     if (to === 'active' && before != null) await reorder(before); else refocus(); // 改成进行中的默认排最后，拖到了中间就再排一次
   };
   card.classList.add('sortable'); card.tabIndex = 0; card.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight');
@@ -731,7 +741,7 @@ function boardCard(card, id, order) {
       const to = col.dataset.status;
       if (to !== P[id].status) return setStatus(to, col.open ? before : null);
       if (order && before !== (order[0][order[1] + 1] ?? null)) return reorder(before);
-      mount(); // 别的列里没有先后，画回原样
+      refresh(); // 别的列里没有先后，画回原样
     });
   });
   return card;
@@ -741,7 +751,7 @@ mod('board', 'projects', t('board.title'), 12, () => [el('div', { class: 'board'
   const ids = s === 'active' ? D.activeOrder : Object.keys(P).filter(id => P[id].status === s); // 进行中一列按项目的先后排
   return el('details', { class: 'col', 'data-status': s, ...(s === 'done' || s === 'dropped' ? {} : { open: '' }) },
     el('summary', {}, STATUS[s], el('span', { class: 'n' }, fmt(ids.length))), ids.map((id, i) => projectCard(id, s === 'active' ? [ids, i] : null)));
-})), D.served ? el('div', { class: 'sub' }, t('board.dragHint')) : null]);
+}))]);
 
 function projectDetail(id) {
   const p = P[id], r = D.projectStats[id], ns = D.derived[id].nextStep, events = EVENTS[id] || [];

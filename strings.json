@@ -184,8 +184,7 @@
     "edit.blocking": "Blocking: {name}",
     "error.badWho": "Choose who does it.",
     "error.duplicateTodo": "This project already has an open to-do with that text.",
-    "error.nextStepRemoved": "The separate next step is gone: a project's next step is now its first to-do. Add or reorder to-dos instead.",
-    "board.dragHint": "Drag a card up or down in Active to set the order; the first one is your focus. Drag it to another column to change its status."
+    "error.nextStepRemoved": "The separate next step is gone: a project's next step is now its first to-do. Add or reorder to-dos instead."
   },
   "zh-CN": {
     "language.name": "简体中文",
@@ -372,8 +371,7 @@
     "edit.blocking": "挡路：{name}",
     "error.badWho": "请选择由谁办。",
     "error.duplicateTodo": "这个项目里已经有一条文字相同的待办。",
-    "error.nextStepRemoved": "单独的下一步已经取消：项目的下一步现在就是排第一的待办。请改为新增待办或调整待办的顺序。",
-    "board.dragHint": "拖动卡片：在“进行中”里上下拖是排先后，排第一的是焦点；拖到别的列是改状态。"
+    "error.nextStepRemoved": "单独的下一步已经取消：项目的下一步现在就是排第一的待办。请改为新增待办或调整待办的顺序。"
   },
   "zh-TW": {
     "language.name": "繁體中文",
@@ -560,7 +558,6 @@
     "edit.blocking": "擋路：{name}",
     "error.badWho": "請選擇由誰辦。",
     "error.duplicateTodo": "這個專案裡已經有一筆文字相同的待辦。",
-    "error.nextStepRemoved": "單獨的下一步已經取消：專案的下一步現在就是排第一的待辦。請改為新增待辦或調整待辦的順序。",
-    "board.dragHint": "拖曳卡片：在「進行中」裡上下拖曳是排先後，排第一的是焦點；拖曳到別的欄是改狀態。"
+    "error.nextStepRemoved": "單獨的下一步已經取消：專案的下一步現在就是排第一的待辦。請改為新增待辦或調整待辦的順序。"
   }
 }
