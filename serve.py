@@ -11,6 +11,7 @@
   GET  /            看板页面，可以编辑；重新扫描仓库
   GET  /api/state   完整状态：设置、项目、事件、扫描结果，和静态网页里的数据一样；重新扫描仓库
   POST /api/action  执行一个操作，请求体是 JSON；成功返回 {"state": 完整状态}，失败返回 400 和 {"error": 错误代码}；请求体超过 1 MB 返回 413
+                    操作有：settings、statusChange、decision、todoDone、milestoneDone、todoAdd、todoMove、todoBlocking、projectOrder，格式见各自的函数
                     扫描结果用上次的：操作只改项目和事件，不用每点一下都等几秒扫描；改了扫描的文件夹或账号时才重新扫描
   POST /api/check-updates  检查更新，请求体 {"auto": 可选布尔}；返回和 /api/action 一样。联网失败也是 200，结果里 ok 为 false
 """
@@ -71,6 +72,9 @@ def status_change(data_dir, action):
     old = projects[pid]["status"]
     if to == old:
         return
+    if to == "active":  # 改回进行中的排在进行中的最后，不回到暂停前的位置
+        settings = collect.load_data(data_dir)[0]
+        collect.save_settings(data_dir, {**settings, "activeOrder": [x for x in collect.active_order(settings, projects) if x != pid] + [pid]})
     save(data_dir, projects, pid, status=to)
     record(data_dir, pid, "statusChange", reason, **{"from": old, "to": to})
 
@@ -87,6 +91,65 @@ def check_off(field, key, event_type):
         save(data_dir, projects, pid, **{field: [*items[:i], {**items[i], "done": True}, *items[i + 1:]]})
         record(data_dir, pid, event_type, reason, text=text)
     return act
+
+
+def find_todo(todos, text):
+    """文字是 text 的第一条没完成的待办的序号，没有就是 None。和勾掉一样按文字认。"""
+    return next((i for i, t in enumerate(todos) if not t["done"] and t["text"].strip() == text), None) if text else None
+
+
+def is_blocking(action, default):
+    blocking = action.get("blocking", default)
+    if not isinstance(blocking, bool):
+        raise ActionError("badRequest")
+    return blocking
+
+
+def todo_add(data_dir, action):
+    """新增待办，排在最后：{"type": "todoAdd", "project": id, "text": 文字, "who": "you" | "agent" | "external", "blocking": 可选布尔}。
+    文字不能为空，也不能和这个项目里没完成的待办相同。不产生事件。"""
+    projects, pid, text = read_project_action(data_dir, action, "text")
+    todos, blocking = projects[pid]["todos"], is_blocking(action, False)
+    if action.get("who") not in collect.WHO[:3]:  # 不收旧写法 "claude"
+        raise ActionError("badWho")
+    if not text:
+        raise ActionError("emptyText")
+    if find_todo(todos, text) is not None:
+        raise ActionError("duplicateTodo")
+    save(data_dir, projects, pid, todos=[*todos, {"text": text, "who": action["who"], "done": False, **({"blocking": True} if blocking else {})}])
+
+
+def todo_move(data_dir, action):
+    """调整待办的顺序：{"type": "todoMove", "project": id, "text": 要移的那条, "before": 移到这一条之前；不写就移到最后}。不产生事件。"""
+    projects, pid, text, before = read_project_action(data_dir, action, "text", "before")
+    todos = list(projects[pid]["todos"])
+    i = find_todo(todos, text)
+    if i is None or before and (before == text or find_todo(todos, before) is None):
+        raise ActionError("unknownItem")
+    moved = todos.pop(i)
+    todos.insert(find_todo(todos, before) if before else len(todos), moved)
+    save(data_dir, projects, pid, todos=todos)
+
+
+def todo_blocking(data_dir, action):
+    """设置一条待办是否挡路：{"type": "todoBlocking", "project": id, "text": 文字, "blocking": 布尔}。不产生事件。"""
+    projects, pid, text = read_project_action(data_dir, action, "text")
+    todos, blocking = projects[pid]["todos"], is_blocking(action, None)
+    i = find_todo(todos, text)
+    if i is None:
+        raise ActionError("unknownItem")
+    save(data_dir, projects, pid, todos=[*todos[:i], {**todos[i], "blocking": blocking}, *todos[i + 1:]])
+
+
+def project_order(data_dir, action):
+    """设置进行中项目的先后：{"type": "projectOrder", "order": [项目 id, ...]}，排第一的是焦点。只接受现有项目的 id。不产生事件。"""
+    settings, projects, _ = collect.load_data(data_dir)
+    order = action.get("order")
+    if not collect.is_str_list(order):
+        raise ActionError("badRequest")
+    if not set(order) <= set(projects):
+        raise ActionError("unknownProject")
+    collect.save_settings(data_dir, {**settings, "activeOrder": order})
 
 
 def decision(data_dir, action):
@@ -108,7 +171,7 @@ def str_list(v):
     return [x.strip() for x in v if x.strip()]
 
 
-EDITABLE = set(collect.DEFAULT_SETTINGS) - {"lastUpdateCheck"}  # 上次检查更新的结果只由 check_updates 写
+EDITABLE = set(collect.DEFAULT_SETTINGS) - {"lastUpdateCheck", "activeOrder"}  # 上次检查更新的结果只由 check_updates 写，项目先后只由 project_order 写
 CLEAN = {"boardName": str.strip, "roots": str_list, "owners": str_list}  # 保存前整理；boardName 的类型先查过
 
 
@@ -172,6 +235,7 @@ def save_check(data_dir, result):
 
 ACTIONS = {
     "settings": settings, "statusChange": status_change, "decision": decision,
+    "todoAdd": todo_add, "todoMove": todo_move, "todoBlocking": todo_blocking, "projectOrder": project_order,
     "todoDone": check_off("todos", "text", "todoDone"), "milestoneDone": check_off("milestones", "name", "milestoneDone"),
 }
 LOCK = threading.Lock()  # 同一个服务里的写入一个一个来；和 agent 同时写时按“后写的覆盖先写的”

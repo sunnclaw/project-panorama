@@ -177,7 +177,18 @@
     "tour.settings.body": "Tell it which folders to scan, pick a language and name your board. That's all it needs.",
     "tour.skip": "Skip",
     "tour.next": "Next",
-    "tour.done": "Get started"
+    "tour.done": "Get started",
+    "flag.focus": "Focus",
+    "edit.todo": "Add a to-do",
+    "edit.addTodo": "Add",
+    "edit.who": "Who does it",
+    "edit.blockingHint": "The project cannot move on until this is done. It shows up under Blockers.",
+    "edit.blocking": "Blocking: {name}",
+    "edit.drag": "Drag to reorder",
+    "edit.moveUp": "Move up: {name}",
+    "edit.moveDown": "Move down: {name}",
+    "error.badWho": "Choose who does it.",
+    "error.duplicateTodo": "This project already has an open to-do with that text."
   },
   "zh-CN": {
     "language.name": "简体中文",
@@ -357,7 +368,18 @@
     "tour.settings.body": "告诉它要扫描哪些文件夹，选好语言，给看板起个名字，就可以开始用了。",
     "tour.skip": "跳过",
     "tour.next": "下一步",
-    "tour.done": "开始使用"
+    "tour.done": "开始使用",
+    "flag.focus": "焦点",
+    "edit.todo": "新增一条待办",
+    "edit.addTodo": "新增",
+    "edit.who": "由谁办",
+    "edit.blockingHint": "这件事不办完，项目就走不动。它会出现在“卡点”里。",
+    "edit.blocking": "挡路：{name}",
+    "edit.drag": "拖动调整顺序",
+    "edit.moveUp": "上移：{name}",
+    "edit.moveDown": "下移：{name}",
+    "error.badWho": "请选择由谁办。",
+    "error.duplicateTodo": "这个项目里已经有一条文字相同的待办。"
   },
   "zh-TW": {
     "language.name": "繁體中文",
@@ -537,6 +559,17 @@
     "tour.settings.body": "告訴它要掃描哪些資料夾，選好語言，幫看板取個名字，就可以開始用了。",
     "tour.skip": "略過",
     "tour.next": "下一步",
-    "tour.done": "開始使用"
+    "tour.done": "開始使用",
+    "flag.focus": "焦點",
+    "edit.todo": "新增一筆待辦",
+    "edit.addTodo": "新增",
+    "edit.who": "由誰辦",
+    "edit.blockingHint": "這件事不辦完，專案就走不動。它會出現在「卡點」裡。",
+    "edit.blocking": "擋路：{name}",
+    "edit.drag": "拖曳調整順序",
+    "edit.moveUp": "上移：{name}",
+    "edit.moveDown": "下移：{name}",
+    "error.badWho": "請選擇由誰辦。",
+    "error.duplicateTodo": "這個專案裡已經有一筆文字相同的待辦。"
   }
 }

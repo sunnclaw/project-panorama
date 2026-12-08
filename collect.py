@@ -37,6 +37,8 @@ SCAN_WORKERS = 16  # 同时扫描的仓库数；线程只是等 git 子进程，
 #   stalledDays       停滞天数（整数）
 #   roots             要扫描的文件夹，可以用 ~；第一次运行时为空，页面直接打开设置页让用户先填
 #   owners            我的账号（GitHub 用户名），origin 不属于这些账号的仓库算别人的
+#   activeOrder       进行中项目的先后，项目 id 的列表，由用户在页面上排，排第一的是焦点；agent 不改它。
+#                     不在列表里的进行中项目排在后面，按 projects.json 里的顺序；列表里不是进行中的 id 忽略
 #   autoCheckUpdates  是否自动检查更新
 #   lastUpdateCheck   上次检查更新的时间和结果，null = 还没检查过；由 serve.py 写：
 #                     {"at": ISO 本地时间, "ok": true, "latest": "0.3.0", "notes": Release 说明, "zip": 下载链接或 null}
@@ -69,7 +71,7 @@ MAX_STALLED_DAYS = 36500  # 再大 today - timedelta 会越过公元 1 年，der
 LANGUAGES = tuple(json.loads((HERE / "strings.json").read_text(encoding="utf-8")))  # 文案表里有的语言就是支持的语言
 DEFAULT_SETTINGS = {
     "boardName": "", "language": "", "activeLimit": 3, "stalledDays": 14,
-    "roots": [], "owners": [], "autoCheckUpdates": True, "lastUpdateCheck": None,
+    "roots": [], "owners": [], "activeOrder": [], "autoCheckUpdates": True, "lastUpdateCheck": None,
 }
 DEFAULT_PROJECT = {"tagline": "", "status": "idea", "paths": [], "milestones": [], "todos": []}
 
@@ -180,7 +182,7 @@ def read_settings(raw):
             raise ValueError(f"{SETTINGS}：{key} 是 {settings[key]!r}，必须是不小于 0 的整数")
     if settings["stalledDays"] > MAX_STALLED_DAYS:
         raise ValueError(f"{SETTINGS}：stalledDays 是 {settings['stalledDays']!r}，不能超过 {MAX_STALLED_DAYS}（100 年）")
-    for key in ("roots", "owners"):
+    for key in ("roots", "owners", "activeOrder"):
         if not is_str_list(settings[key]):
             raise ValueError(f"{SETTINGS}：{key} 是 {settings[key]!r}，必须是字符串的列表，没有就写 []")
     check = settings["lastUpdateCheck"]
@@ -391,6 +393,13 @@ def demo_state():
     return build({**DEFAULT_SETTINGS, **demo["settings"]}, projects, events, fake_repos(demo["repos"]), today.isoformat())
 
 
+def active_order(settings, projects):
+    """进行中项目的 id，按先后：设置的 activeOrder 里的在前，其余的按项目文件里的顺序排在后面。"""
+    active = [pid for pid, p in projects.items() if p["status"] == "active"]
+    listed = [pid for pid in dict.fromkeys(settings["activeOrder"]) if pid in active]
+    return listed + [pid for pid in active if pid not in listed]
+
+
 def derive(settings, projects, events, stats, today):
     """派生规则（页面只显示，不再自己算）：每个项目的当前阶段、下一步、在等谁、最近一条事件、停滞、超出上限；
     现在最该做的、卡点、一眼看全的数字只算进行中的项目。"""
@@ -399,11 +408,12 @@ def derive(settings, projects, events, stats, today):
     for e in events:  # 同一时刻的取文件里靠后的一条；at 都是 ISO 本地时间，按字符串比就是按时间比
         if str(e.get("at") or "") >= str(latest.get(e.get("project"), {}).get("at") or ""):
             latest[e.get("project")] = e
-    active = [pid for pid, p in projects.items() if p["status"] == "active"]
+    active = active_order(settings, projects)
     over = len(active) > settings["activeLimit"]
     derived, review, do_now = {}, [], {"you": [], "agent": []}
     blockers = {"you": [], "agent": [], "external": []}  # 按在等谁分组，等你的排最前
     kpi = {"you": 0, "agent": 0, "blockers": 0}
+    todos, blocked = {}, {}
     for pid, p in projects.items():
         last_event = str(latest.get(pid, {}).get("at") or "")[:10]
         is_active = p["status"] == "active"
@@ -421,20 +431,23 @@ def derive(settings, projects, events, stats, today):
         flags = {"stalled": derived[pid]["stalled"], "noTodos": is_active and not todo, "overLimit": derived[pid]["overLimit"]}
         if any(flags.values()):
             review.append({"project": pid, "reasons": [k for k, v in flags.items() if v]})
-        for side, column in do_now.items() if is_active else ():  # 每栏取这个项目里归这一方的第一条
-            mine = [t for t in todo if t["who"] == side]
+        todos[pid], blocked[pid] = todo, blocking
+    for pid in active:  # 现在最该做的、卡点按项目的先后排
+        for side, column in do_now.items():  # 每栏取这个项目里归这一方的第一条
+            mine = [t for t in todos[pid] if t["who"] == side]
             kpi[side] += len(mine)
             if mine:
                 column.append({"project": pid, "text": mine[0]["text"]})
-        for t in blocking:
+        for t in blocked[pid]:
             blockers[t["who"]].append({"project": pid, "text": t["text"]})
-        kpi["blockers"] += len(blocking)
+        kpi["blockers"] += len(blocked[pid])
     return {
         "derived": derived,
         "needsReview": review,
         "doNow": do_now,
         "blockers": blockers,
         "kpi": kpi,
+        "activeOrder": active,  # 看板的进行中一列按它排，第一个是焦点
         "activeCount": len(active),
     }
 

@@ -139,6 +139,26 @@ class DoNowTest(unittest.TestCase):
         self.assertEqual(s["doNow"], {"you": [], "agent": []})
 
 
+class ActiveOrderTest(unittest.TestCase):
+    """进行中项目的先后由用户手动排，存在设置的 activeOrder 里；排第一的是焦点。"""
+    def test_do_now_and_blockers_follow_the_manual_order_of_active_projects(self):
+        projects = {x: project(todos=[todo(f"{x} 你办", blocking=True), todo(f"{x} agent 办", "agent")]) for x in "abc"}
+        s = state(projects, activeOrder=["c", "a"], activeLimit=9)
+        self.assertEqual(s["activeOrder"], ["c", "a", "b"])  # 不在列表里的排在后面
+        self.assertEqual([f["project"] for f in s["doNow"]["you"]], ["c", "a", "b"])
+        self.assertEqual([f["project"] for f in s["doNow"]["agent"]], ["c", "a", "b"])
+        self.assertEqual([f["project"] for f in s["blockers"]["you"]], ["c", "a", "b"])
+
+    def test_listed_projects_that_are_not_active_or_no_longer_exist_are_ignored(self):
+        s = state({"a": project(), "p": project(status="paused"), "b": project()}, activeOrder=["gone", "p", "b", "b"])
+        self.assertEqual(s["activeOrder"], ["b", "a"])
+        self.assertEqual([f["project"] for f in s["doNow"]["you"]], ["b", "a"])
+
+    def test_without_a_manual_order_active_projects_keep_the_order_of_the_project_file(self):
+        s = state({"a": project(), "i": project(status="idea"), "b": project()})
+        self.assertEqual(s["activeOrder"], ["a", "b"])
+
+
 class BlockersTest(unittest.TestCase):
     def test_open_blocking_todos_of_active_projects_grouped_by_who_they_wait_on(self):
         s = state({

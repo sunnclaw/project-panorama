@@ -159,6 +159,145 @@ class ServerTest(unittest.TestCase):
             {"project": "moss", "by": "you", "type": "milestoneDone", "text": "内测"}])
         self.assertEqual(body["state"]["projects"]["moss"]["milestones"], p["milestones"])
 
+    def with_todos(self, *todos, **project):
+        """把 moss 的待办换成这几条（由你办、没完成的写文字就行）。"""
+        todos = [{"text": t, "who": "you", "done": False} if isinstance(t, str) else t for t in todos]
+        collect.write_json(self.data / "projects.json", {"moss": {"title": "Moss", "status": "active", "todos": todos, **project}})
+
+    def texts(self):
+        return [t["text"] for t in self.project()["todos"]]
+
+    def refused(self, cases):
+        """每个操作都被拒绝并给出错误代码，项目和事件文件一个字节不变。"""
+        before = self.files()
+        for action, code in cases:
+            with self.subTest(action=action):
+                self.assertEqual(self.request("/api/action", action), (400, {"error": code}))
+        self.assertEqual(self.files(), before)
+
+    def test_adding_a_todo_puts_it_last_with_who_and_blocking(self):
+        self.with_todos("定价")
+        add = {"type": "todoAdd", "project": "moss"}
+        self.assertEqual(self.request("/api/action", {**add, "text": " 修登录 ", "who": "agent"})[0], 200)
+        self.assertEqual(self.request("/api/action", {**add, "text": "签协议", "who": "you", "blocking": True})[0], 200)
+        status, body = self.request("/api/action", {**add, "text": "等平台审核", "who": "external", "blocking": False})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.project()["todos"], [
+            {"text": "定价", "who": "you", "done": False},
+            {"text": "修登录", "who": "agent", "done": False},
+            {"text": "签协议", "who": "you", "done": False, "blocking": True},
+            {"text": "等平台审核", "who": "external", "done": False}])
+        self.assertEqual(body["state"]["blockers"]["you"], [{"project": "moss", "text": "签协议"}])
+        self.assertEqual(self.events(), [])  # 新增待办只是修改，不是事件
+
+    def test_a_todo_with_the_text_of_a_finished_one_can_be_added_again(self):
+        self.with_todos({"text": "备份", "who": "you", "done": True})
+        self.assertEqual(self.request("/api/action", {"type": "todoAdd", "project": "moss", "text": "备份", "who": "you"})[0], 200)
+        self.assertEqual([t["done"] for t in self.project()["todos"]], [True, False])
+
+    def test_adding_an_empty_duplicate_or_malformed_todo_is_refused(self):
+        self.with_todos("定价")
+        add = {"type": "todoAdd", "project": "moss", "text": "写文案", "who": "you"}
+        self.refused([
+            ({**add, "text": "  "}, "emptyText"),
+            ({**add, "text": " 定价 "}, "duplicateTodo"),
+            ({**add, "who": "boss"}, "badWho"),
+            ({k: v for k, v in add.items() if k != "who"}, "badWho"),
+            ({**add, "blocking": "yes"}, "badRequest"),
+            ({**add, "text": 3}, "badRequest"),
+            ({**add, "project": "nope"}, "unknownProject"),
+        ])
+
+    def test_moving_a_todo_before_another_or_to_the_end(self):
+        self.with_todos("定价", {"text": "旧事", "who": "you", "done": True}, "写文案", "提交审核")
+        move = {"type": "todoMove", "project": "moss"}
+        status, body = self.request("/api/action", {**move, "text": "提交审核", "before": "定价"})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.texts(), ["提交审核", "定价", "旧事", "写文案"])
+        self.assertEqual(body["state"]["derived"]["moss"]["nextStep"]["text"], "提交审核")  # 拖到最前就成了下一步
+        self.assertEqual(self.request("/api/action", {**move, "text": "提交审核"})[0], 200)  # 不写 before：移到最后
+        self.assertEqual(self.texts(), ["定价", "旧事", "写文案", "提交审核"])
+        self.assertEqual(self.request("/api/action", {**move, "text": "定价", "before": "提交审核"})[0], 200)
+        self.assertEqual(self.texts(), ["旧事", "写文案", "定价", "提交审核"])
+        self.assertEqual(self.request("/api/state")[1]["projects"]["moss"]["todos"], self.project()["todos"])  # 刷新后顺序保留
+        self.assertEqual(self.events(), [])
+
+    def test_moving_a_todo_that_is_missing_or_done_is_refused(self):
+        self.with_todos("定价", {"text": "旧事", "who": "you", "done": True}, "写文案")
+        move = {"type": "todoMove", "project": "moss", "text": "写文案", "before": "定价"}
+        self.refused([
+            ({**move, "text": "没有这条"}, "unknownItem"),
+            ({**move, "text": "旧事"}, "unknownItem"),
+            ({**move, "before": "没有这条"}, "unknownItem"),
+            ({**move, "before": "写文案"}, "unknownItem"),
+            ({**move, "before": 2}, "badRequest"),
+            ({**move, "project": "nope"}, "unknownProject"),
+        ])
+
+    def test_toggling_blocking_changes_the_blockers_and_who_the_project_waits_on(self):
+        self.with_todos("定价", {"text": "修登录", "who": "agent", "done": False})
+        mark = {"type": "todoBlocking", "project": "moss", "text": "修登录"}
+        status, body = self.request("/api/action", {**mark, "blocking": True})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["state"]["blockers"]["agent"], [{"project": "moss", "text": "修登录"}])
+        self.assertEqual(body["state"]["derived"]["moss"]["waitingOn"], ["agent"])
+        self.assertEqual(self.project()["todos"][1], {"text": "修登录", "who": "agent", "done": False, "blocking": True})
+        _, body = self.request("/api/action", {**mark, "blocking": False})
+        self.assertEqual(body["state"]["blockers"]["agent"], [])
+        self.assertEqual(body["state"]["derived"]["moss"]["waitingOn"], [])
+        self.assertFalse(self.project()["todos"][1]["blocking"])
+        self.assertEqual(self.texts(), ["定价", "修登录"])
+        self.assertEqual(self.events(), [])
+
+    def test_toggling_blocking_on_a_missing_todo_or_without_a_boolean_is_refused(self):
+        self.with_todos("定价")
+        mark = {"type": "todoBlocking", "project": "moss", "text": "定价", "blocking": True}
+        self.refused([
+            ({**mark, "text": "没有这条"}, "unknownItem"),
+            ({**mark, "blocking": "yes"}, "badRequest"),
+            ({k: v for k, v in mark.items() if k != "blocking"}, "badRequest"),
+            ({**mark, "project": "nope"}, "unknownProject"),
+        ])
+
+    def three_projects(self):
+        todo = lambda text: [{"text": text, "who": "you", "done": False}]
+        collect.write_json(self.data / "projects.json", {
+            "fern": {"title": "Fern", "status": "paused", "todos": todo("画图标")},
+            "moss": {"title": "Moss", "status": "active", "todos": todo("定价")},
+            "reed": {"title": "Reed", "status": "active", "todos": todo("写文案")}})
+
+    def test_project_order_sets_the_focus_and_do_now_follows(self):
+        self.three_projects()
+        self.assertEqual(self.request("/api/state")[1]["activeOrder"], ["moss", "reed"])
+        status, body = self.request("/api/action", {"type": "projectOrder", "order": ["reed", "moss"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["state"]["activeOrder"], ["reed", "moss"])
+        self.assertEqual([f["text"] for f in body["state"]["doNow"]["you"]], ["写文案", "定价"])
+        self.assertEqual(self.settings_file()["activeOrder"], ["reed", "moss"])
+        self.assertEqual(self.request("/api/state")[1]["activeOrder"], ["reed", "moss"])  # 刷新后保留
+        self.assertEqual(self.events(), [])
+
+    def test_project_order_only_takes_existing_projects(self):
+        self.three_projects()
+        before = (self.data / "settings.json").read_bytes()
+        self.refused([
+            ({"type": "projectOrder", "order": ["reed", "gone"]}, "unknownProject"),
+            ({"type": "projectOrder", "order": "reed"}, "badRequest"),
+            ({"type": "projectOrder", "order": ["reed", 3]}, "badRequest"),
+            ({"type": "projectOrder"}, "badRequest"),
+            ({"type": "settings", "activeOrder": ["reed"]}, "badRequest"),  # 只能走上面的操作，那里才校验项目
+        ])
+        self.assertEqual((self.data / "settings.json").read_bytes(), before)
+
+    def test_a_project_that_becomes_active_again_goes_last(self):
+        self.three_projects()
+        for order in (["reed", "moss"], ["fern", "reed", "moss"]):  # 第二种：它暂停之前排在最前
+            with self.subTest(order=order):
+                self.request("/api/action", {"type": "projectOrder", "order": order})
+                self.request("/api/action", {"type": "statusChange", "project": "fern", "status": "paused"})
+                _, body = self.request("/api/action", {"type": "statusChange", "project": "fern", "status": "active"})
+                self.assertEqual(body["state"]["activeOrder"], ["reed", "moss", "fern"])
+
     def test_decision_records_event_with_optional_reason(self):
         before = self.project()
         self.assertEqual(self.request("/api/action", {"type": "decision", "project": "moss", "text": "砍掉安卓版", "reason": "没人用"})[0], 200)

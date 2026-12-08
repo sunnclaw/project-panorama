@@ -78,9 +78,18 @@ svg text { fill: var(--text-2); font-size: 11px; }
 .do-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0 24px; }
 .do-cols h4 { margin-top: 0; }
 .do-cols h4::first-letter { text-transform: uppercase; }
-.flag.next { background: var(--accent-soft); color: var(--accent); margin: 0 0 0 8px; }
+.flag.next, .flag.focus { background: var(--accent-soft); color: var(--accent); }
+.flag.next, .todos .flag { margin: 0 0 0 8px; }
 .flag { display: inline-block; font-size: 12px; padding: 0 8px; border-radius: 99px; background: var(--warn-soft); color: var(--warn); margin: 4px 4px 0 0; }
-.review { list-style: none; padding: 0; }
+.review, .todos { list-style: none; padding: 0; }
+/* 挡路开关：服务打开时“挡路”标记是个按钮，没按下的是灰的 */
+button.flag { font: inherit; font-size: 12px; border: 0; cursor: pointer; }
+button.flag[aria-pressed=false] { background: var(--line); color: var(--text-2); }
+button.flag:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* 排序：拖手柄，或者用旁边的上移、下移按钮；position: relative 是为了在看板卡片上点得到 */
+.handle { position: relative; display: inline-block; padding: 0 8px 0 6px; color: var(--text-2); letter-spacing: -2px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.todos .handle { margin-left: 8px; }
+.moving { opacity: .55; border-radius: 8px; background: var(--accent-soft); }
 .review li { padding: 4px 0; }
 .review a { color: var(--text); font-weight: 600; text-decoration: none; margin-right: 4px; }
 .review a:hover { color: var(--accent); }
@@ -382,6 +391,45 @@ function checkBtn(label, action, then) {
   };
   return [b, msg];
 }
+// 改顺序、切换挡路：点了或拖完直接生效，不产生事件。失败时重画回原样再提示；
+// 成功后把键盘焦点放回同一条的同一个按钮上（它被禁用了就放到旁边那个），不用鼠标也能连着调
+async function change(action, key, ctl) {
+  const err = await act(action);
+  if (err) { mount(); alert(err); }
+  const row = ctl && [...grid.querySelectorAll('[data-key]')].find(e => e.dataset.key === key);
+  if (row) (row.querySelector(`[data-ctl="${ctl}"]:not(:disabled)`) || row.querySelector('[data-ctl]:not(:disabled)'))?.focus();
+}
+// 排序控件：拖动手柄，加上移、下移按钮（键盘和触屏用）。条目是带 data-key 的元素，keys 是现在的顺序，i 是这一条的位置；
+// 定下来以后调 move(排到哪一条之前的 key，null 是排到最后, 按的是哪个按钮)
+function orderCtl(name, keys, i, move) {
+  const btn = (ctl, label, sign, before, off) => {
+    const b = el('button', { type: 'button', class: 'check', 'data-ctl': ctl, title: label, 'aria-label': label, ...(off ? { disabled: '' } : {}) }, sign);
+    b.onclick = () => move(before, ctl);
+    return b;
+  };
+  const grip = el('span', { class: 'handle', title: t('edit.drag'), 'aria-hidden': 'true' }, '⋮⋮');
+  grip.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    e.preventDefault(); // 拖的时候不选中文字
+    const row = grip.closest('[data-key]'), list = row.parentNode;
+    let moved = false;
+    const drag = ev => {
+      if (!moved && Math.abs(ev.clientY - e.clientY) < 5) return;
+      moved = true; row.classList.add('moving');
+      // 指针过了别的条目的中线才换位；条目跟着换到落点上，松手才保存
+      const after = [...list.children].find(c => c !== row && c.dataset.key != null && ev.clientY < c.getBoundingClientRect().top + c.offsetHeight / 2) || null;
+      if (after !== row.nextElementSibling) list.insertBefore(row, after);
+    };
+    const drop = () => {
+      for (const ty of ['pointermove', 'pointerup', 'pointercancel']) document.removeEventListener(ty, ty === 'pointermove' ? drag : drop);
+      row.classList.remove('moving');
+      const before = row.nextElementSibling?.dataset.key ?? null;
+      if (moved && before !== (keys[i + 1] ?? null)) move(before);
+    };
+    for (const ty of ['pointermove', 'pointerup', 'pointercancel']) document.addEventListener(ty, ty === 'pointermove' ? drag : drop);
+  });
+  return [grip, btn('up', t('edit.moveUp', { name }), '↑', keys[i - 1], i === 0), btn('down', t('edit.moveDown', { name }), '↓', keys[i + 2] ?? null, i === keys.length - 1)];
+}
 const checkItem = (id, type, text) => D.served ? checkBtn(t('edit.check', { name: text }), { type, project: id, text }) : null;
 
 function countUp(node, n) {
@@ -489,25 +537,48 @@ const EVENT = { statusChange: t('event.statusChange'), decision: t('event.decisi
 const eventText = e => e.type === 'statusChange' ? `${STATUS[e.from] || e.from} → ${STATUS[e.to] || e.to}` : e.text || '';
 const byTag = by => el('span', { class: 'by', 'data-by': by }, BY[by] || by);
 // 一个项目只有一个待办列表，按顺序显示，每条带办的人和挡路标记；next 是下一步那一条
-const todoList = (id, list, next) => el('ul', { style: 'list-style:none;padding:0' }, list.map(td => el('li', {},
-  checkItem(id, 'todoDone', td.text), byTag(td.who), td.text, td === next ? el('span', { class: 'flag next' }, t('nextStep')) : null, td.blocking ? el('span', { class: 'flag', style: 'margin-left:8px' }, t('flag.blocking')) : null)));
+// 由服务打开时，每条还带挡路开关和排序控件
+const todoList = (id, list, next) => el('ul', { class: 'todos' }, list.map((td, i) => el('li', { 'data-key': td.text },
+  checkItem(id, 'todoDone', td.text), byTag(td.who), td.text, td === next ? el('span', { class: 'flag next' }, t('nextStep')) : null, blockingCtl(id, td),
+  D.served && list.length > 1 ? orderCtl(td.text, list.map(x => x.text), i, (before, ctl) => change({ type: 'todoMove', project: id, text: td.text, before: before ?? '' }, td.text, ctl)) : null)));
+function blockingCtl(id, td) {
+  if (!D.served) return td.blocking ? el('span', { class: 'flag' }, t('flag.blocking')) : null;
+  const b = el('button', { type: 'button', class: 'flag', 'data-ctl': 'blocking', 'aria-pressed': String(!!td.blocking), 'aria-label': t('edit.blocking', { name: td.text }) }, t('flag.blocking'));
+  b.onclick = () => change({ type: 'todoBlocking', project: id, text: td.text, blocking: !td.blocking }, td.text, 'blocking');
+  hover(b, t('edit.blockingHint'));
+  return b;
+}
+// 新增一条待办，排在最后；加完焦点回到输入框，可以接着加
+function todoForm(id) {
+  const input = el('input', { type: 'text', 'data-ctl': 'todo', placeholder: t('edit.todo'), 'aria-label': t('edit.todo') });
+  const who = el('select', { 'aria-label': t('edit.who') }, ['you', 'agent', 'external'].map(w => el('option', { value: w }, BY[w])));
+  const box = el('input', { type: 'checkbox' });
+  return editForm([input, who, lab(t('flag.blocking'), t('edit.blockingHint'), 'label', box)], t('edit.addTodo'),
+    () => ({ type: 'todoAdd', project: id, text: input.value, who: who.value, blocking: box.checked }), () => grid.querySelector('[data-ctl="todo"]')?.focus());
+}
 
 // 一张项目卡片，看板上只用这一个函数画卡片，编辑控件也挂在这里（勾掉按钮是 position: relative，整张卡片照样能点开详情）
-function projectCard(id) {
+// order 只有进行中一列给：[这一列按先后排的 id, 这张卡片的位置]，排第一的是焦点；由服务打开时可以拖动或用按钮排先后
+function projectCard(id, order) {
   const p = P[id], { stage, nextStep: next, waitingOn, latestEvent: last, stalled, overLimit } = D.derived[id];
-  return el('article', { class: 'pcard' + (stalled || overLimit || waitingOn.length ? ' warn' : ''), 'data-id': id },
+  return el('article', { class: 'pcard' + (stalled || overLimit || waitingOn.length ? ' warn' : ''), 'data-id': id, 'data-key': id },
     el('a', { class: 'ptitle', href: '#project/' + encodeURIComponent(id) }, p.title),
+    order?.[1] === 0 ? el('span', { class: 'flag focus' }, t('flag.focus')) : null,
     stalled ? flag('stalled') : null, overLimit ? flag('overLimit') : null,
     waitingOn.length ? el('span', { class: 'flag' }, [t('flag.blocked'), ...waitingOn.map(w => WAIT[w])].join(' · ')) : null, // 卡住的仍然是进行中
     next ? el('div', {}, checkItem(id, 'todoDone', next.text), el('span', { class: 'sub' }, t('nextStep') + ' '), next.text) : null,
     stage ? el('div', { class: 'sub' }, checkItem(id, 'milestoneDone', stage), t('milestone.next', { name: stage })) : null,
-    last ? el('div', { class: 'sub' }, `${fmtDate(last.at || '')} · ${EVENT[last.type] || last.type} · ${eventText(last)}`) : null);
+    last ? el('div', { class: 'sub' }, `${fmtDate(last.at || '')} · ${EVENT[last.type] || last.type} · ${eventText(last)}`) : null,
+    D.served && order?.[0].length > 1 ? el('div', {}, orderCtl(p.title, ...order, (before, ctl) => {
+      const rest = order[0].filter(x => x !== id), at = before == null ? rest.length : rest.indexOf(before);
+      change({ type: 'projectOrder', order: [...rest.slice(0, at), id, ...rest.slice(at)] }, id, ctl);
+    })) : null);
 }
 
 mod('board', 'projects', t('board.title'), 12, () => el('div', { class: 'board' }, Object.keys(STATUS).map(s => {
-  const ids = Object.keys(P).filter(id => P[id].status === s);
+  const ids = s === 'active' ? D.activeOrder : Object.keys(P).filter(id => P[id].status === s); // 进行中一列按项目的先后排
   return el('details', { class: 'col', ...(s === 'done' || s === 'dropped' ? {} : { open: '' }) },
-    el('summary', {}, STATUS[s], el('span', { class: 'n' }, fmt(ids.length))), ids.map(projectCard));
+    el('summary', {}, STATUS[s], el('span', { class: 'n' }, fmt(ids.length))), ids.map((id, i) => projectCard(id, s === 'active' ? [ids, i] : null)));
 })));
 
 function projectDetail(id) {
@@ -527,7 +598,7 @@ function projectDetail(id) {
     D.served ? [statusForm(id, p), decisionForm(id)] : null,
     p.milestones.length ? [el('h4', {}, t('milestones')), el('ul', {}, p.milestones.map(m => el('li', { class: m.done ? 'done' : '' },
       m.done ? null : checkItem(id, 'milestoneDone', m.name), t(m.done ? 'milestone.done' : 'milestone.open', { name: m.name }))))] : null,
-    p.todos.length ? [el('h4', {}, t('todos.title', { n: fmt(p.todos.length) })), todoList(id, p.todos, next)] : null,
+    D.served || p.todos.length ? [el('h4', {}, t('todos.title', { n: fmt(p.todos.length) })), todoList(id, p.todos, next), D.served ? todoForm(id) : null] : null,
     el('h4', {}, t('timeline')),
     events.length ? el('ol', { class: 'timeline' }, events.map(e => el('li', {},
       el('time', { datetime: e.at || '' }, fmtDate(e.at || '', { dateStyle: 'medium', timeStyle: 'short' })),
