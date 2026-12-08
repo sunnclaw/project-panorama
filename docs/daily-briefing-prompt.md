@@ -14,16 +14,15 @@ Code folder: `<code folder>` (`collect.py`, `serve.py`). Data folder: `<data fol
 - `projects.json`: `{ "<project id>": project }`. The id is a stable key; never rename it. Each project has:
   - `title`, `tagline`
   - `status`: one of `"idea"`, `"active"`, `"paused"`, `"done"`, `"dropped"`
-  - `nextStep`: the one concrete thing to do next, `""` if none. Every active project should have one.
   - `paths`: linked repos or plain folders, `~` allowed
   - `milestones`: `[{ "name": "...", "done": false }]`; the first one not done is the current stage
-  - `todos`: `[{ "text": "...", "who": "you" | "agent", "done": false }]` (older files may say `"claude"`; treat it as `"agent"` and leave it as it is)
+  - `todos`: `[{ "text": "...", "who": "you" | "agent", "done": false }]`, an ordered list: the first one not done is the project's next step, so every active project should have at least one open to-do. There is no separate `nextStep` field any more; never write one. (Older files may say `"claude"` for `who`; treat it as `"agent"` and leave it as it is.)
   - `blockers`: `["..."]`
 - `events.jsonl`: the timeline, one JSON object per line, append only. Never edit or delete existing lines. Each event has:
   - `project`: project id
   - `at`: local time, ISO 8601 without time zone, e.g. `"2026-12-07T09:30:00"`
   - `by`: who recorded it. Always `"agent"` for events you write.
-  - `type`: `"statusChange"` (with `from` and `to`), `"decision"`, `"milestoneDone"`, `"nextStepDone"` or `"todoDone"` (with `text`: the decision, milestone name, next step or to-do)
+  - `type`: `"statusChange"` (with `from` and `to`), `"decision"`, `"milestoneDone"` or `"todoDone"` (with `text`: the decision, milestone name or to-do). Old `"nextStepDone"` events stay as they are; don't write new ones.
   - `reason`: optional, why
 - `briefings/`: one file per day, `YYYY-MM-DD.md`.
 
@@ -43,11 +42,11 @@ Steps:
    - For session logs, use a script to pull out only the last few user messages and the last assistant reply. Don't read whole files.
    - Read yesterday's briefing, if there is one, to compare.
 2. **Update `projects.json` and `events.jsonl`.** Only write what you have evidence for; when unsure, leave it as it is.
-   - A milestone, to-do or next step was finished: set `done: true` (for a next step, replace `nextStep` with the new one, or `""` if it isn't clear yet) and append a `milestoneDone`, `todoDone` or `nextStepDone` event with `by: "agent"`.
+   - A milestone or to-do was finished: set `done: true` and append a `milestoneDone` or `todoDone` event with `by: "agent"`.
    - A project's status clearly changed (for example work has stopped and the user said so): change `status` and append a `statusChange` event with `from`, `to`, `by: "agent"` and a `reason`.
    - The user made a decision in a session (cut a feature, changed direction): append a `decision` event with `by: "agent"`.
-   - Keep `nextStep` current for every active project. There is no separate "do now" list any more: it is built from the active projects' next steps.
-   - Add new blockers and to-dos, remove resolved blockers. Plain text edits like these don't get events.
+   - Keep each active project's to-dos in the order they should be done, so the first open one really is the next step. "Do now" (`doNow` in the state above, one list for the user and one for the agent) is built from the first open to-do of each side in every active project.
+   - Add new blockers and to-dos, merge duplicate to-dos, remove resolved blockers. Edits like these, and reordering, don't get events.
    - **Never create a project.** If one of your own repos in `unassigned` has recent activity, propose a new project in the briefing (suggested title, status and which paths to link) and let the user decide.
 3. **Refresh the dashboard.** From the code folder run `python3 collect.py --data <data folder>` and check that it printed a repo count and no error.
 4. **Write `briefings/<today>.md`**, no longer than one screen, in the language from `settings.json`. If `language` is `""`, use the language the projects are written in. Include:
@@ -57,7 +56,7 @@ Steps:
    - new or unresolved blockers;
    - risks to flag (for example many unpushed commits);
    - proposed new projects, if any (see step 2).
-   - **On Mondays only**, add a review section: go through every entry in `needsReview` (stalled projects, active projects with no next step, and all active projects when there are more than `activeLimit`) and suggest what to do with each: a next step, pausing, or dropping. Don't change their status yourself.
+   - **On Mondays only**, add a review section: go through every entry in `needsReview` (stalled projects, active projects with no open to-do, and all active projects when there are more than `activeLimit`) and suggest what to do with each: a first to-do, pausing, or dropping. Don't change their status yourself.
 5. **Back up.** If the data folder itself is a git repository (it has a `.git` inside), commit everything in it: `git -C <data folder> add -A` then `git -C <data folder> commit -m "briefing <today>"`, only if there is something to commit. Don't push. If it is not a git repository, do nothing: don't create one.
 6. Your final reply is the text of the briefing. If any step failed or was skipped, say so plainly.
 

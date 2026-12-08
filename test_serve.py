@@ -104,27 +104,33 @@ class ServerTest(unittest.TestCase):
     def project(self):
         return json.loads((self.data / "projects.json").read_text(encoding="utf-8"))["moss"]
 
-    def test_set_next_step_changes_text_without_event(self):
-        status, body = self.request("/api/action", {"type": "setNextStep", "project": "moss", "text": "  写登录页 "})
-        self.assertEqual(status, 200)
-        self.assertEqual(self.project()["nextStep"], "写登录页")
-        self.assertEqual(body["state"]["projects"]["moss"]["nextStep"], "写登录页")
-        self.assertEqual(self.events(), [])
-
     def strip_at(self, events):
         return [{k: v for k, v in e.items() if k != "at"} for e in events]
 
-    def test_next_step_done_records_event_and_leaves_next_step_empty(self):
-        self.request("/api/action", {"type": "setNextStep", "project": "moss", "text": "写登录页"})
-        status, body = self.request("/api/action", {"type": "nextStepDone", "project": "moss"})
-        self.assertEqual(status, 200)
-        self.assertEqual(self.project()["nextStep"], "")
-        self.assertEqual(self.strip_at(self.events()), [{"project": "moss", "by": "you", "type": "nextStepDone", "text": "写登录页"}])
-        self.assertEqual(self.strip_at(body["state"]["events"]), self.strip_at(self.events()))
-        # 页面接着问“接下来做什么”，用户写了新的下一步
-        self.request("/api/action", {"type": "setNextStep", "project": "moss", "text": "接支付"})
-        self.assertEqual(self.project()["nextStep"], "接支付")
-        self.assertEqual(len(self.events()), 1)
+    def test_next_step_moves_on_when_the_first_todo_is_checked_off(self):
+        todos = [{"text": t, "who": "you", "done": False} for t in ("定价", "写文案", "提交审核")]
+        collect.write_json(self.data / "projects.json", {"moss": {"title": "Moss", "status": "active", "todos": todos}})
+        self.assertEqual(self.request("/api/state")[1]["derived"]["moss"]["nextStep"]["text"], "定价")
+        _, body = self.request("/api/action", {"type": "todoDone", "project": "moss", "text": "定价"})
+        self.assertEqual(body["state"]["derived"]["moss"]["nextStep"]["text"], "写文案")
+        self.assertEqual(body["state"]["doNow"], {"you": [{"project": "moss", "text": "写文案"}], "agent": []})
+        self.assertIn('"doNow": {"you": [{"project": "moss", "text": "写文案"}]', (self.data / "index.html").read_text(encoding="utf-8"))  # 静态网页也有
+
+    def test_writing_or_finishing_a_next_step_is_no_longer_an_action(self):
+        collect.write_json(self.data / "projects.json", {"moss": {"title": "Moss", "status": "active", "todos": [{"text": "定价", "who": "you", "done": False}]}})
+        before = self.files()
+        for action in ({"type": "setNextStep", "project": "moss", "text": "写登录页"}, {"type": "nextStepDone", "project": "moss"}):
+            with self.subTest(action=action):
+                self.assertEqual(self.request("/api/action", action), (400, {"error": "badRequest"}))
+        self.assertEqual(self.files(), before)
+
+    def test_old_next_step_done_events_are_still_served(self):
+        event = {"project": "moss", "at": "2026-11-30T09:30:00", "by": "you", "type": "nextStepDone", "text": "写登录页"}
+        with open(self.data / "events.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(event, ensure_ascii=False) + "\n")
+        state = self.request("/api/state")[1]
+        self.assertEqual(state["events"], [event])
+        self.assertEqual(state["derived"]["moss"]["latestEvent"], event)
 
     def test_checking_off_todo_and_milestone_records_events(self):
         collect.write_json(self.data / "projects.json", {"moss": {"title": "Moss", "status": "active",
@@ -173,8 +179,6 @@ class ServerTest(unittest.TestCase):
             ({"type": "statusChange", "project": "moss", "status": "stalled"}, "badStatus"),
             ({"type": "statusChange", "project": "moss", "status": "paused", "reason": 3}, "badRequest"),
             ({"type": "rename", "project": "moss"}, "badRequest"),
-            ({"type": "setNextStep", "project": "moss", "text": ["x"]}, "badRequest"),
-            ({"type": "nextStepDone", "project": "moss"}, "noNextStep"),
             ({"type": "todoDone", "project": "moss", "text": "没有这条"}, "unknownItem"),
             ({"type": "milestoneDone", "project": "moss", "text": ""}, "unknownItem"),
             ({"type": "decision", "project": "moss", "text": "  "}, "emptyText"),
@@ -330,7 +334,7 @@ class ServerTest(unittest.TestCase):
     def test_changing_limit_or_stalled_days_recomputes_needs_review(self):
         recent = (collect.datetime.datetime.now() - collect.datetime.timedelta(days=5)).isoformat(timespec="seconds")
         collect.write_json(self.data / "projects.json", {
-            pid: {"title": pid, "status": "active", "nextStep": "x"} for pid in ("a", "b")})
+            pid: {"title": pid, "status": "active", "todos": [{"text": "x", "who": "you", "done": False}]} for pid in ("a", "b")})
         with open(self.data / "events.jsonl", "w", encoding="utf-8") as f:
             for pid in ("a", "b"):
                 f.write(json.dumps({"project": pid, "at": recent, "by": "you", "type": "decision", "text": "y"}) + "\n")

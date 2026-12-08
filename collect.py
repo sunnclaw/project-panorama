@@ -46,19 +46,19 @@ SCAN_WORKERS = 16  # 同时扫描的仓库数；线程只是等 git 子进程，
 #   title       名称
 #   tagline     一句话简介
 #   status      "idea" | "active" | "paused" | "done" | "dropped"
-#   nextStep    下一步，"" = 没有
 #   paths       关联的路径列表（仓库或普通文件夹），可以用 ~
 #   milestones  [{ "name": "...", "done": false }]，第一个没完成的就是当前阶段
-#   todos       [{ "text": "...", "who": "you" | "agent", "done": false }]（旧数据里的 "claude" 仍然接受，等同 "agent"）
+#   todos       [{ "text": "...", "who": "you" | "agent", "done": false }]，有顺序：列表里的先后就是待办的先后，
+#               第一条没完成的就是下一步（见 docs/adr/0004）。旧数据里的 "claude" 仍然接受，等同 "agent"
 #   blockers    ["..."]，卡点
 #
 # events.jsonl  事件，一行一个 JSON 对象，只追加、不修改：
 #   project  项目 id
 #   at       时间，ISO 8601 本地时间，如 "2026-12-07T09:30:00"
 #   by       记录人："you" | "agent"；也可以写 agent 自己的名字，页面照原样显示
-#   type     "statusChange" | "decision" | "milestoneDone" | "nextStepDone" | "todoDone"
+#   type     "statusChange" | "decision" | "milestoneDone" | "todoDone"；旧数据里还有 "nextStepDone"，照常显示，不再产生新的
 #   from/to  只有 statusChange 有：原状态和新状态
-#   text     其余类型的内容：决定、里程碑名、下一步或待办的文字
+#   text     其余类型的内容：决定、里程碑名或待办的文字
 #   reason   可选，原因
 DATA_DIR = "~/.project-panorama"
 SETTINGS, PROJECTS, EVENTS, PAGE = "settings.json", "projects.json", "events.jsonl", "index.html"
@@ -70,7 +70,7 @@ DEFAULT_SETTINGS = {
     "boardName": "", "language": "", "activeLimit": 3, "stalledDays": 14,
     "roots": [], "owners": [], "autoCheckUpdates": True, "lastUpdateCheck": None,
 }
-DEFAULT_PROJECT = {"tagline": "", "status": "idea", "nextStep": "", "paths": [], "milestones": [], "todos": [], "blockers": []}
+DEFAULT_PROJECT = {"tagline": "", "status": "idea", "paths": [], "milestones": [], "todos": [], "blockers": []}
 
 
 def write_atomic(path, text):
@@ -143,7 +143,6 @@ def import_notes(notes, repos):
             "title": p.get("title", pid),
             "tagline": p.get("tagline", ""),
             "status": p.get("status") if p.get("status") in STATUSES else "idea",
-            "nextStep": "",
             "paths": [r["path"] for r in repos if r["name"] == pid],
             # 规整成 load_data 要的形状：v0.1 页面只看真假，缺 done 或 text 不是字符串也能用
             "milestones": [{"name": str(m.get("name", "")), "done": bool(m.get("done"))} for m in p.get("milestones", [])],
@@ -191,12 +190,9 @@ def read_settings(raw):
 def read_project(pid, raw):
     """校验 projects.json 里的一个项目，补上缺的字段。"""
     p = {"title": pid, **DEFAULT_PROJECT, **raw}
-    if p["nextStep"] is None:  # 手改或 Claude 写成 null：当作没有下一步
-        p = {**p, "nextStep": ""}
     rules = [
         ("status", p["status"] in STATUSES, f"只能是 {' / '.join(STATUSES)}"),
         ("paths", is_str_list(p["paths"]), "必须是路径字符串的列表，如 [\"D:/Dev/x\"]"),
-        ("nextStep", isinstance(p["nextStep"], str), "必须是字符串，没有就写 \"\""),
         ("milestones", is_list_of(p["milestones"], MILESTONE), "必须是 [{\"name\": \"...\", \"done\": false}] 这样的列表"),
         ("todos", is_list_of(p["todos"], TODO), "必须是 [{\"text\": \"...\", \"who\": \"you\" 或 \"agent\", \"done\": false}] 这样的列表"),
     ]
@@ -206,10 +202,37 @@ def read_project(pid, raw):
     return p
 
 
+def migrate_project(pid, p):
+    """v0.3 及之前的项目换成新格式：nextStep 有内容就变成排第一的待办（由你办）；
+    和某条没完成的待办文字完全相同时不重复添加，只把那一条挪到最前。p 已经过 read_project 校验。"""
+    if "nextStep" not in p:
+        return p
+    step = "" if p["nextStep"] is None else p["nextStep"]  # 手改写成 null：当作没有下一步
+    if not isinstance(step, str):
+        raise ValueError(f"{PROJECTS}：项目 {pid} 的 nextStep 是 {step!r}，必须是字符串（这个字段已经取消，删掉它也行）")
+    p = {k: v for k, v in p.items() if k != "nextStep"}
+    step, todos = step.strip(), p["todos"]
+    if not step:
+        return p
+    i = next((i for i, t in enumerate(todos) if not t["done"] and t["text"].strip() == step), None)
+    if i is None:
+        return {**p, "todos": [{"text": step, "who": "you", "done": False}, *todos]}
+    return {**p, "todos": [todos[i], *todos[:i], *todos[i + 1:]]}
+
+
 def load_data(data_dir):
-    """读回 (设置, 项目, 事件)。缺的字段用默认值补，格式不对抛 ValueError；事件里解析不了的行跳过并提示。"""
+    """读回 (设置, 项目, 事件)。缺的字段用默认值补，格式不对抛 ValueError；事件里解析不了的行跳过并提示。
+    项目还是旧格式时转换一次并写回，写回之前把原文件另存为 projects.backup-<日期>.json。"""
     settings = read_settings(json.loads((data_dir / SETTINGS).read_text(encoding="utf-8")))
-    projects = {pid: read_project(pid, p) for pid, p in json.loads((data_dir / PROJECTS).read_text(encoding="utf-8")).items()}
+    text = (data_dir / PROJECTS).read_text(encoding="utf-8")
+    projects = {pid: read_project(pid, p) for pid, p in json.loads(text).items()}
+    migrated = {pid: migrate_project(pid, p) for pid, p in projects.items()}
+    if migrated != projects:
+        backup = data_dir / f"projects.backup-{datetime.date.today().isoformat()}.json"
+        if not backup.exists():  # 同一天转了两次（比如 agent 又写回旧格式）：留着最早的那份
+            write_atomic(backup, text)
+        save_projects(data_dir, migrated)
+        projects = migrated
     events = []
     for n, line in enumerate((data_dir / EVENTS).read_bytes().splitlines(), 1):  # 逐行解码：手写追加的某行不是 UTF-8 也只跳过这一行
         if not line.strip():
@@ -360,7 +383,7 @@ def demo_state():
 
 
 def derive(settings, projects, events, stats, today):
-    """派生规则（页面只显示，不再自己算）：每个项目的当前阶段、最近一条事件、停滞、超出上限。"""
+    """派生规则（页面只显示，不再自己算）：每个项目的当前阶段、下一步、最近一条事件、停滞、超出上限。"""
     cutoff = (today - datetime.timedelta(settings["stalledDays"])).isoformat()
     latest = {}
     for e in events:  # 同一时刻的取文件里靠后的一条；at 都是 ISO 本地时间，按字符串比就是按时间比
@@ -368,24 +391,30 @@ def derive(settings, projects, events, stats, today):
             latest[e.get("project")] = e
     active = [pid for pid, p in projects.items() if p["status"] == "active"]
     over = len(active) > settings["activeLimit"]
-    derived, review = {}, []
+    derived, review, do_now = {}, [], {"you": [], "agent": []}
     for pid, p in projects.items():
         last_event = str(latest.get(pid, {}).get("at") or "")[:10]
         is_active = p["status"] == "active"
+        todo = [t for t in p["todos"] if not t["done"]]
         derived[pid] = {
             "stage": next((m["name"] for m in p["milestones"] if not m.get("done")), None),
+            "nextStep": next((t for t in todo if t["who"] != "external"), None),  # 等外部的事不算下一步
             "latestEvent": latest.get(pid),
             # 最后活动（提交，或普通文件夹的修改日期）和最近一条事件都早于期限才算停滞；两样都没有也算
             "stalled": is_active and not any(d and d >= cutoff for d in (stats[pid]["last"], last_event)),
             "overLimit": is_active and over,
         }
-        flags = {"stalled": derived[pid]["stalled"], "noNextStep": is_active and not p["nextStep"].strip(), "overLimit": derived[pid]["overLimit"]}
+        flags = {"stalled": derived[pid]["stalled"], "noTodos": is_active and not todo, "overLimit": derived[pid]["overLimit"]}
         if any(flags.values()):
             review.append({"project": pid, "reasons": [k for k, v in flags.items() if v]})
+        for side, column in do_now.items() if is_active else ():  # 每栏取这个项目里归这一方的第一条
+            first = next((t for t in todo if t["who"] == side or (side == "agent" and t["who"] == "claude")), None)
+            if first:
+                column.append({"project": pid, "text": first["text"]})
     return {
         "derived": derived,
         "needsReview": review,
-        "doNow": [{"project": pid, "nextStep": projects[pid]["nextStep"]} for pid in active if projects[pid]["nextStep"].strip()],
+        "doNow": do_now,
         "activeCount": len(active),
     }
 

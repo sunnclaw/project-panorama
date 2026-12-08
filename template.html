@@ -74,7 +74,10 @@ svg text { fill: var(--text-2); font-size: 11px; }
 .ring text { fill: var(--text); font-size: 15px; font-weight: 700; }
 .tag { display: inline-block; font-size: 12px; padding: 1px 10px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); margin-top: 4px; }
 .tag.paused { background: var(--line); color: var(--text-2); }
-/* 停滞、超出上限、没有下一步的标记，看板卡片和“需要回顾”共用 */
+/* 停滞、超出上限、没有待办的标记，看板卡片和“需要回顾”共用 */
+.do-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0 24px; }
+.do-cols h4 { margin-top: 0; }
+.flag.next { background: var(--accent-soft); color: var(--accent); margin: 0 0 0 8px; }
 .flag { display: inline-block; font-size: 12px; padding: 0 8px; border-radius: 99px; background: var(--warn-soft); color: var(--warn); margin: 4px 4px 0 0; }
 .review { list-style: none; padding: 0; }
 .review li { padding: 4px 0; }
@@ -104,7 +107,6 @@ fieldset.edit { border: 0; padding: 0; margin: 0; }
 .edit :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .err { flex-basis: 100%; color: var(--warn); font-size: 13px; }
 .err:empty { display: none; }
-.ask { flex-basis: 100%; color: var(--accent); font-size: 13px; }
 /* 勾掉按钮：点了直接生效；卡片上要 position: relative 才盖得过 .ptitle::after */
 .check { position: relative; font: inherit; font-size: 12px; line-height: 1; width: 20px; height: 20px; padding: 0; margin-right: 6px; vertical-align: -3px; cursor: pointer;
   color: var(--accent); background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: 6px; }
@@ -115,7 +117,6 @@ ul { margin: 0; padding-left: 18px; }
 li { margin: 3px 0; }
 .blockers { background: var(--warn-soft); border-radius: 10px; padding: 10px 14px; margin-top: 14px; }
 .blockers h4 { margin-top: 0; color: var(--warn); }
-.who { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
 .rows { display: grid; grid-template-columns: max-content 1fr max-content; gap: 10px 12px; align-items: center; font-size: 13px; }
 .rows .bar { height: 12px; border-radius: 0 4px 4px 0; background: var(--s1); min-width: 2px; }
 .rows .stack { display: flex; gap: 2px; height: 12px; }
@@ -326,7 +327,6 @@ if (D.imported) document.getElementById('saved').textContent = t('imported');
 document.getElementById('mode').textContent = t(D.served ? 'mode.editable' : 'mode.readonly');
 // 服务返回的错误代码按 error.<代码> 查文案，查不到就用通用的“没保存成功”
 const errorText = code => t(Object.hasOwn(window.STRINGS[LANG], `error.${code}`) ? `error.${code}` : 'error.dataError', { max: fmt(D.maxStalledDays) });
-let asking = null; // 刚完成下一步、正在问“接下来做什么”的项目 id
 // 发一个操作给本地服务（检查更新发到 /api/check-updates）；成功就换上服务返回的新状态、用 redraw 重画（默认整个当前页，详情还开着），返回 null；失败返回给用户看的错误文字
 async function act(action, path = '/api/action', redraw = mount) {
   try {
@@ -370,18 +370,6 @@ function statusForm(id, p) {
     return risk && !confirm(risk) ? null : { type: 'statusChange', project: id, status: sel.value, reason: reason.value };
   });
 }
-// 写或改下一步（不产生事件）；有下一步时旁边是“完成下一步”，完成后同一个框问接下来做什么，可以留空
-function nextStepForm(id, p) {
-  const input = el('input', { type: 'text', value: p.nextStep, placeholder: t('edit.nextStep'), 'aria-label': t('edit.nextStep') });
-  const ask = asking === id ? el('span', { class: 'ask' }, t('edit.whatsNext')) : null;
-  if (ask) queueMicrotask(() => input.focus()); // 等 mount() 把表单放进页面再聚焦
-  return editForm([ask, p.nextStep ? checkBtn(t('edit.nextStepDone'), { type: 'nextStepDone', project: id }, () => askNext(id)) : null, input],
-    t('edit.saveNextStep'), () => { asking = null; return { type: 'setNextStep', project: id, text: input.value }; });
-}
-function askNext(id) {
-  asking = id;
-  if (detail === id) mount(); else location.hash = 'project/' + encodeURIComponent(id); // 从卡片上完成的，打开详情去问
-}
 function decisionForm(id) {
   const input = el('input', { type: 'text', placeholder: t('edit.decision'), 'aria-label': t('edit.decision') });
   return editForm([input], t('edit.addDecision'), () => ({ type: 'decision', project: id, text: input.value }));
@@ -416,7 +404,7 @@ const MODS = {};
 const mod = (id, view, title, w, render) => MODS[id] = { id, view, title, w, render };
 
 // 停滞、超出上限、需要回顾、现在最该做的、当前阶段、最近一条事件都由 collect.py 算好（D.derived 等），页面只显示
-const FLAG = { stalled: t('flag.stalled'), noNextStep: t('flag.noNextStep'), overLimit: t('flag.overLimit') };
+const FLAG = { stalled: t('flag.stalled'), noTodos: t('flag.noTodos'), overLimit: t('flag.overLimit') };
 const flag = reason => el('span', { class: 'flag' }, FLAG[reason]);
 const projectLink = id => el('a', { href: '#project/' + encodeURIComponent(id) }, P[id].title);
 
@@ -431,14 +419,16 @@ mod('kpi', 'overview', t('kpi.title'), 12, () => el('div', { class: 'kpis' }, [
   countUp(num, n); return el('div', { class: 'kpi' }, b, el('span', {}, label));
 })));
 
-// 常驻：停滞的、进行中但没有下一步的、超出进行中上限时全部进行中的
+// 常驻：停滞的、进行中但没有未完成待办的、超出进行中上限时全部进行中的
 mod('review', 'overview', t('review.title'), 6, () => D.needsReview.length
   ? el('ul', { class: 'review' }, D.needsReview.map(r => el('li', {}, projectLink(r.project), ' ', r.reasons.map(flag))))
   : el('div', { class: 'sub' }, t('review.empty')));
 
-mod('doNow', 'overview', t('doNow.title'), 6, () => D.doNow.length
-  ? el('ol', { class: 'do-now' }, D.doNow.map(f => el('li', {}, f.nextStep, el('div', { class: 'sub' }, P[f.project].title))))
-  : el('div', { class: 'sub' }, t('doNow.empty')));
+// 两栏：你来办、可以交给 agent；每栏是每个进行中项目里归这一方的第一条没完成的待办
+mod('doNow', 'overview', t('doNow.title'), 6, () => el('div', { class: 'do-cols' }, [['you', t('doNow.you')], ['agent', t('doNow.agent')]].map(([side, label]) =>
+  el('div', {}, el('h4', {}, label), D.doNow[side].length
+    ? el('ol', { class: 'do-now' }, D.doNow[side].map(f => el('li', {}, f.text, el('div', { class: 'sub' }, projectLink(f.project)))))
+    : el('div', { class: 'sub' }, t('doNow.empty'))))));
 
 mod('activity', 'overview', t('activity.title'), 12, () => {
   // 按项目分组：前 3 个项目各一种颜色，其余项目合一组，未归属的仓库合一组
@@ -492,16 +482,17 @@ const BY = { you: t('by.you'), agent: t('by.agent'), claude: 'Claude' }; // 旧�
 const EVENT = { statusChange: t('event.statusChange'), decision: t('event.decision'), milestoneDone: t('event.milestoneDone'), nextStepDone: t('event.nextStepDone'), todoDone: t('event.todoDone') };
 const eventText = e => e.type === 'statusChange' ? `${STATUS[e.from] || e.from} → ${STATUS[e.to] || e.to}` : e.text || '';
 const byTag = by => el('span', { class: 'by', 'data-by': by }, BY[by] || by);
-const todoList = (id, list, color) => el('ul', { style: 'list-style:none;padding:0' }, list.map(td => el('li', {}, checkItem(id, 'todoDone', td.text), el('i', { class: 'who', style: `background:${color}` }), td.text)));
+// 一个项目只有一个待办列表，按顺序显示；next 是下一步那一条
+const todoList = (id, list, next) => el('ul', { style: 'list-style:none;padding:0' }, list.map(td => el('li', {},
+  checkItem(id, 'todoDone', td.text), byTag(td.who), td.text, td === next ? el('span', { class: 'flag next' }, t('nextStep')) : null)));
 
 // 一张项目卡片，看板上只用这一个函数画卡片，编辑控件也挂在这里（勾掉按钮是 position: relative，整张卡片照样能点开详情）
 function projectCard(id) {
-  const p = P[id], { stage, latestEvent: last, stalled, overLimit } = D.derived[id];
+  const p = P[id], { stage, nextStep: next, latestEvent: last, stalled, overLimit } = D.derived[id];
   return el('article', { class: 'pcard' + (stalled || overLimit ? ' warn' : ''), 'data-id': id },
     el('a', { class: 'ptitle', href: '#project/' + encodeURIComponent(id) }, p.title),
     stalled ? flag('stalled') : null, overLimit ? flag('overLimit') : null,
-    p.nextStep ? el('div', {}, D.served ? checkBtn(t('edit.nextStepDone'), { type: 'nextStepDone', project: id }, () => askNext(id)) : null,
-      el('span', { class: 'sub' }, t('nextStep') + ' '), p.nextStep) : null,
+    next ? el('div', {}, checkItem(id, 'todoDone', next.text), el('span', { class: 'sub' }, t('nextStep') + ' '), next.text) : null,
     stage ? el('div', { class: 'sub' }, checkItem(id, 'milestoneDone', stage), t('milestone.next', { name: stage })) : null,
     last ? el('div', { class: 'sub' }, `${fmtDate(last.at || '')} · ${EVENT[last.type] || last.type} · ${eventText(last)}`) : null);
 }
@@ -513,7 +504,8 @@ mod('board', 'projects', t('board.title'), 12, () => el('div', { class: 'board' 
 })));
 
 function projectDetail(id) {
-  const p = P[id], r = D.projectStats[id], you = p.todos.filter(mine), ai = p.todos.filter(td => !mine(td)), events = EVENTS[id] || [];
+  const p = P[id], r = D.projectStats[id], ns = D.derived[id].nextStep, events = EVENTS[id] || [];
+  const next = ns && p.todos.find(td => td.text === ns.text && td.who === ns.who); // 下一步由 collect.py 定，这里只是在列表里找到它
   return el('section', { class: 'card detail' },
     el('a', { href: '#projects' }, '← ' + t('detail.back')),
     el('h2', {}, p.title),
@@ -526,11 +518,9 @@ function projectDetail(id) {
       el('span', {}, t('stat.unpushed') + ' ', el('b', {}, r.ahead != null ? fmt(r.ahead) : r.repos.length ? t('noRemote') : '—')),
       el('span', {}, t('stat.dirty') + ' ', el('b', {}, r.dirty == null ? '—' : fmt(r.dirty)))),
     D.served ? [statusForm(id, p), decisionForm(id)] : null,
-    D.served ? [el('h4', {}, t('nextStep')), nextStepForm(id, p)] : p.nextStep ? [el('h4', {}, t('nextStep')), el('div', {}, p.nextStep)] : null,
     p.milestones.length ? [el('h4', {}, t('milestones')), el('ul', {}, p.milestones.map(m => el('li', { class: m.done ? 'done' : '' },
       m.done ? null : checkItem(id, 'milestoneDone', m.name), t(m.done ? 'milestone.done' : 'milestone.open', { name: m.name }))))] : null,
-    you.length ? [el('h4', {}, t('todos.yours', { n: fmt(you.length) })), todoList(id, you, 'var(--s2)')] : null,
-    ai.length ? [el('h4', {}, t('todos.agent', { n: fmt(ai.length) })), todoList(id, ai, 'var(--s1)')] : null,
+    p.todos.length ? [el('h4', {}, t('todos.title', { n: fmt(p.todos.length) })), todoList(id, p.todos, next)] : null,
     p.blockers.length ? el('div', { class: 'blockers' }, el('h4', {}, t('blockers')), el('ul', {}, p.blockers.map(b => el('li', {}, b)))) : null,
     el('h4', {}, t('timeline')),
     events.length ? el('ol', { class: 'timeline' }, events.map(e => el('li', {},
@@ -848,7 +838,7 @@ addEventListener('mousemove', e => {
 });
 document.documentElement.addEventListener('mouseleave', () => { dockNear = false; dockHideSoon(); }); // 鼠标移出窗口
 function go(v, id = null) {
-  view = v; detail = id; if (id !== asking) asking = null; history.replaceState(null, '', '#' + (id ? 'project/' + encodeURIComponent(id) : v));
+  view = v; detail = id; history.replaceState(null, '', '#' + (id ? 'project/' + encodeURIComponent(id) : v));
   for (const b of dock.querySelectorAll('[data-view]')) {
     if (b.dataset.view === v) { b.setAttribute('aria-current', 'page'); pill.style.width = b.offsetWidth + 'px'; pill.style.transform = `translateX(${b.offsetLeft}px)`; }
     else b.removeAttribute('aria-current');

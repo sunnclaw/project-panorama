@@ -75,22 +75,6 @@ def status_change(data_dir, action):
     record(data_dir, pid, "statusChange", reason, **{"from": old, "to": to})
 
 
-def set_next_step(data_dir, action):
-    """写或改下一步：{"type": "setNextStep", "project": id, "text": 新的下一步，可以为空}。只改文字，不产生事件。"""
-    projects, pid, text = read_project_action(data_dir, action, "text")
-    save(data_dir, projects, pid, nextStep=text)
-
-
-def next_step_done(data_dir, action):
-    """完成下一步：{"type": "nextStepDone", "project": id, "reason": 可选}。记一条事件，下一步清空，页面接着问新的下一步。"""
-    projects, pid, reason = read_project_action(data_dir, action, "reason")
-    done = projects[pid]["nextStep"].strip()
-    if not done:
-        raise ActionError("noNextStep")
-    save(data_dir, projects, pid, nextStep="")
-    record(data_dir, pid, "nextStepDone", reason, text=done)
-
-
 def check_off(field, key, event_type):
     """勾掉一项：{"type": ..., "project": id, "text": 这一项的文字, "reason": 可选}。
     按文字认第一个没完成的那项，不按序号：agent 同时增删了条目，序号会错位。"""
@@ -187,7 +171,7 @@ def save_check(data_dir, result):
 
 
 ACTIONS = {
-    "settings": settings, "statusChange": status_change, "setNextStep": set_next_step, "nextStepDone": next_step_done, "decision": decision,
+    "settings": settings, "statusChange": status_change, "decision": decision,
     "todoDone": check_off("todos", "text", "todoDone"), "milestoneDone": check_off("milestones", "name", "milestoneDone"),
 }
 LOCK = threading.Lock()  # 同一个服务里的写入一个一个来；和 agent 同时写时按“后写的覆盖先写的”

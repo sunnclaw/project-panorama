@@ -10,7 +10,6 @@
       "title": "Tide Notes",
       "tagline": "A notes app that reminds you on the rhythm of the tides",
       "status": "active",
-      "nextStep": "Decide the price tiers so the in-app purchases can be created",
       "paths": ["~/code/tide-notes"],
       "milestones": [
         { "name": "Core features", "done": true },
@@ -20,6 +19,7 @@
         { "name": "Submit for review", "done": false }
       ],
       "todos": [
+        { "text": "Decide the price tiers so the in-app purchases can be created", "who": "you", "done": false },
         { "text": "Sign the paid apps agreement and fill in tax details", "who": "you", "done": false },
         { "text": "Write the store description", "who": "agent", "done": true },
         { "text": "Make two sets of store screenshots", "who": "agent", "done": false }
@@ -30,7 +30,6 @@
       "title": "Paper Garden",
       "tagline": "Origami tutorial website, front end and API",
       "status": "active",
-      "nextStep": "Shoot the step photos for tutorials 4 to 10",
       "paths": ["~/code/paper-garden-web", "~/code/paper-garden-api"],
       "milestones": [
         { "name": "Site skeleton", "done": true },
@@ -38,6 +37,7 @@
         { "name": "Search", "done": false }
       ],
       "todos": [
+        { "text": "Shoot the step photos for tutorials 4 to 10", "who": "you", "done": false },
         { "text": "Pick a search provider", "who": "you", "done": false },
         { "text": "Add previous / next links to tutorial pages", "who": "agent", "done": false }
       ],
@@ -47,7 +47,6 @@
       "title": "Trail Log",
       "tagline": "Hiking diary with GPX import",
       "status": "active",
-      "nextStep": "",
       "paths": ["~/code/trail-log"],
       "milestones": [
         { "name": "GPX import", "done": true },
@@ -62,17 +61,17 @@
       "title": "Moss Engine",
       "tagline": "Small 2D game engine, a practice project",
       "status": "active",
-      "nextStep": "Profile the sprite batcher on the old laptop",
       "paths": ["~/code/moss-engine"],
       "milestones": [],
-      "todos": [],
+      "todos": [
+        { "text": "Profile the sprite batcher on the old laptop", "who": "you", "done": true }
+      ],
       "blockers": ["Frame drops on integrated graphics, cause unknown"]
     },
     "pocket-budget": {
       "title": "Pocket Budget",
       "tagline": "Envelope budgeting that works offline",
       "status": "idea",
-      "nextStep": "",
       "paths": [],
       "milestones": [],
       "todos": [],
@@ -82,7 +81,6 @@
       "title": "Lantern CLI",
       "tagline": "Command-line client for a self-hosted photo library",
       "status": "paused",
-      "nextStep": "",
       "paths": ["~/code/lantern-cli"],
       "milestones": [
         { "name": "Upload", "done": true },
@@ -95,7 +93,6 @@
       "title": "Recipe Box",
       "tagline": "Family recipes as a static site",
       "status": "done",
-      "nextStep": "",
       "paths": ["~/code/recipe-box"],
       "milestones": [
         { "name": "Import the handwritten cards", "done": true },
@@ -108,7 +105,6 @@
       "title": "Ink Blog",
       "tagline": "Hand-rolled blog engine",
       "status": "dropped",
-      "nextStep": "",
       "paths": ["~/code/ink-blog"],
       "milestones": [],
       "todos": [],

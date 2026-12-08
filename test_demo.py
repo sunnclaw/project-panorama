@@ -20,7 +20,7 @@ class DemoTest(unittest.TestCase):
 
     def test_needs_review_has_every_reason(self):
         reasons = {r for item in self.state["needsReview"] for r in item["reasons"]}
-        self.assertEqual(reasons, {"stalled", "noNextStep", "overLimit"})
+        self.assertEqual(reasons, {"stalled", "noTodos", "overLimit"})
 
     def test_timeline_has_events_by_you_and_agent(self):
         self.assertEqual({e["by"] for e in self.state["events"]}, {"you", "agent"})
@@ -30,7 +30,8 @@ class DemoTest(unittest.TestCase):
         s = self.state
         self.assertTrue(s["unassigned"] and any(r["dirty"] for r in s["unassigned"]))
         self.assertTrue(s["others"])
-        self.assertTrue(s["doNow"])
+        self.assertTrue(s["doNow"]["you"] and s["doNow"]["agent"])  # “现在最该做的”两栏都有内容
+        self.assertFalse(any("nextStep" in p for p in s["projects"].values()))
         self.assertTrue(s["settings"]["roots"])  # 空的话页面会直接跳去设置页
         self.assertTrue(any(p["milestones"] for p in s["projects"].values()))
         self.assertTrue(any(p["todos"] for p in s["projects"].values()))

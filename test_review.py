@@ -17,8 +17,14 @@ def repo(name, last):
             "last": last, "lastSubject": "", "dirty": 0, "ahead": None, "groupAhead": None, "daily": [0] * collect.DAYS}
 
 
-def project(status="active", next_step="写下一步", paths=(), milestones=()):
-    return {**collect.DEFAULT_PROJECT, "title": "x", "status": status, "nextStep": next_step, "paths": list(paths), "milestones": list(milestones)}
+def todo(text, who="you", done=False):
+    return {"text": text, "who": who, "done": done}
+
+
+def project(status="active", todos=("写文案",), paths=(), milestones=()):
+    """todos 里可以直接写文字（由你办、没完成），也可以写 todo(...)。"""
+    return {**collect.DEFAULT_PROJECT, "title": "x", "status": status, "paths": list(paths), "milestones": list(milestones),
+            "todos": [todo(t) if isinstance(t, str) else t for t in todos]}
 
 
 def event(pid, days_ago, **kw):
@@ -60,18 +66,18 @@ class StalledTest(unittest.TestCase):
 
 
 class NeedsReviewTest(unittest.TestCase):
-    def test_reasons_stalled_and_no_next_step(self):
+    def test_reasons_stalled_and_no_todos(self):
         s = state({
             "ok": project(),
-            "quiet": project(next_step=""),
-            "blank": project(next_step="  "),
-            "idle": project(next_step=""),  # 停滞
-            "idea": project(status="idea", next_step=""),
-        }, [event("ok", 0), event("quiet", 0), event("blank", 0), event("idea", 30)], activeLimit=5)
+            "quiet": project(todos=[]),
+            "alldone": project(todos=[todo("发布", done=True)]),
+            "idle": project(todos=[]),  # 停滞
+            "idea": project(status="idea", todos=[]),
+        }, [event("ok", 0), event("quiet", 0), event("alldone", 0), event("idea", 30)], activeLimit=5)
         self.assertEqual(s["needsReview"], [
-            {"project": "quiet", "reasons": ["noNextStep"]},
-            {"project": "blank", "reasons": ["noNextStep"]},
-            {"project": "idle", "reasons": ["stalled", "noNextStep"]},
+            {"project": "quiet", "reasons": ["noTodos"]},
+            {"project": "alldone", "reasons": ["noTodos"]},
+            {"project": "idle", "reasons": ["stalled", "noTodos"]},
         ])
 
     def test_exactly_at_the_limit_is_not_over(self):
@@ -81,22 +87,48 @@ class NeedsReviewTest(unittest.TestCase):
         self.assertFalse(s["derived"]["a"]["overLimit"])
 
     def test_over_the_limit_lists_every_active_project(self):
-        s = state({"a": project(), "b": project(), "c": project(status="paused"), "d": project(next_step="")},
+        s = state({"a": project(), "b": project(), "c": project(status="paused"), "d": project(todos=[])},
                   [event(x, 0) for x in "abcd"], activeLimit=2)
         self.assertEqual(s["activeCount"], 3)
         self.assertEqual(s["needsReview"], [
             {"project": "a", "reasons": ["overLimit"]},
             {"project": "b", "reasons": ["overLimit"]},
-            {"project": "d", "reasons": ["noNextStep", "overLimit"]},
+            {"project": "d", "reasons": ["noTodos", "overLimit"]},
         ])
         self.assertEqual([pid for pid, d in s["derived"].items() if d["overLimit"]], ["a", "b", "d"])
 
 
+class NextStepTest(unittest.TestCase):
+    def next_step(self, todos):
+        return state({"p": project(todos=todos)})["derived"]["p"]["nextStep"]
+
+    def test_is_the_first_todo_in_the_list(self):
+        self.assertEqual(self.next_step(["定价", "写文案", "提交审核"]), todo("定价"))
+
+    def test_skips_todos_that_are_done(self):
+        self.assertEqual(self.next_step([todo("定价", done=True), todo("写文案", "agent"), "提交审核"]), todo("写文案", "agent"))
+
+    def test_is_none_when_nothing_is_left(self):
+        self.assertIsNone(self.next_step([]))
+        self.assertIsNone(self.next_step([todo("定价", done=True)]))
+
+
 class DoNowTest(unittest.TestCase):
-    def test_is_every_non_empty_next_step_of_active_projects(self):
-        s = state({"a": project(next_step="定价"), "b": project(next_step=""), "c": project(status="paused", next_step="别做"),
-                   "d": project(next_step="写文案")})
-        self.assertEqual(s["doNow"], [{"project": "a", "nextStep": "定价"}, {"project": "d", "nextStep": "写文案"}])
+    def test_two_columns_with_the_first_open_todo_of_each_side_per_active_project(self):
+        s = state({
+            "a": project(todos=[todo("截图", "agent", done=True), todo("写文案", "agent"), "定价", "签协议", todo("做图标", "agent")]),
+            "b": project(todos=[todo("比较地图服务", "claude")]),  # 旧写法 claude 就是 agent
+            "c": project(todos=["拍照"]),
+            "empty": project(todos=[]),
+        }, activeLimit=9)
+        self.assertEqual(s["doNow"], {
+            "you": [{"project": "a", "text": "定价"}, {"project": "c", "text": "拍照"}],
+            "agent": [{"project": "a", "text": "写文案"}, {"project": "b", "text": "比较地图服务"}],
+        })
+
+    def test_only_active_projects_are_listed(self):
+        s = state({status: project(status=status, todos=["别做", todo("也别做", "agent")]) for status in ("paused", "idea", "done", "dropped")})
+        self.assertEqual(s["doNow"], {"you": [], "agent": []})
 
 
 class CardFieldsTest(unittest.TestCase):

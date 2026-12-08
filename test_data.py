@@ -67,18 +67,68 @@ class DataFolderTest(unittest.TestCase):
         (self.data / "events.jsonl").write_text(bad + json.dumps(event, ensure_ascii=False) + "\n", encoding="utf-8")
         self.assertEqual(collect.load_data(self.data)[2], [event])
 
-    def test_next_step_null_counts_as_empty(self):
+    def write_projects(self, projects):
         collect.init_data(self.data, self.legacy)
-        (self.data / "projects.json").write_text(json.dumps({"a": {"status": "active", "nextStep": None}}), encoding="utf-8")
-        self.assertEqual(collect.load_data(self.data)[1]["a"]["nextStep"], "")
+        text = json.dumps(projects, ensure_ascii=False, indent=2) + "\n"
+        (self.data / "projects.json").write_text(text, encoding="utf-8")
+        return text
 
-    def test_next_step_not_a_string_is_rejected(self):
-        collect.init_data(self.data, self.legacy)
+    def backups(self):
+        return sorted(self.data.glob("projects.backup-*.json"))
+
+    def saved(self):
+        return json.loads((self.data / "projects.json").read_text(encoding="utf-8"))
+
+    def test_old_next_step_becomes_the_first_todo_and_the_old_file_is_backed_up(self):
+        old = self.write_projects({
+            "a": {"status": "active", "nextStep": " 定价 ", "todos": [{"text": "写文案", "who": "agent", "done": False}]},
+            "b": {"status": "idea", "nextStep": ""},
+            "c": {"status": "idea", "nextStep": None},
+            "d": {"status": "active", "nextStep": "拍照"},
+        })
+        projects = collect.load_data(self.data)[1]
+        self.assertEqual(projects["a"]["todos"], [{"text": "定价", "who": "you", "done": False}, {"text": "写文案", "who": "agent", "done": False}])
+        self.assertEqual(projects["d"]["todos"], [{"text": "拍照", "who": "you", "done": False}])
+        self.assertEqual((projects["b"]["todos"], projects["c"]["todos"]), ([], []))
+        self.assertFalse(any("nextStep" in p for p in projects.values()))
+        self.assertEqual(self.saved(), projects)  # 写回去的就是读到的
+        [backup] = self.backups()
+        self.assertEqual(backup.read_text(encoding="utf-8"), old)
+
+    def test_old_next_step_equal_to_a_todo_moves_that_todo_to_the_front(self):
+        self.write_projects({"a": {"nextStep": "定价", "todos": [
+            {"text": "定价", "who": "you", "done": True},  # 做完的那条不算，留在原地
+            {"text": "写文案", "who": "you", "done": False},
+            {"text": "定价", "who": "agent", "done": False},
+        ]}})
+        self.assertEqual(collect.load_data(self.data)[1]["a"]["todos"], [
+            {"text": "定价", "who": "agent", "done": False},
+            {"text": "定价", "who": "you", "done": True},
+            {"text": "写文案", "who": "you", "done": False},
+        ])
+
+    def test_data_already_in_the_new_format_is_left_alone(self):
+        text = self.write_projects({"a": {"status": "active", "todos": [{"text": "定价", "who": "you", "done": False}]}})
+        collect.load_data(self.data)
+        self.assertEqual((self.data / "projects.json").read_text(encoding="utf-8"), text)
+        self.assertEqual(self.backups(), [])
+
+    def test_migrated_data_read_again_makes_no_second_backup(self):
+        self.write_projects({"a": {"nextStep": "定价"}})
+        first = collect.load_data(self.data)[1]
+        text = (self.data / "projects.json").read_text(encoding="utf-8")
+        self.assertEqual(collect.load_data(self.data)[1], first)
+        self.assertEqual((self.data / "projects.json").read_text(encoding="utf-8"), text)
+        self.assertEqual(len(self.backups()), 1)
+
+    def test_next_step_not_a_string_is_rejected_and_nothing_is_written(self):
         for bad in (1, ["x"], {"text": "x"}):
             with self.subTest(nextStep=bad):
-                (self.data / "projects.json").write_text(json.dumps({"a": {"nextStep": bad}}), encoding="utf-8")
+                text = self.write_projects({"a": {"nextStep": bad}})
                 with self.assertRaisesRegex(ValueError, "nextStep"):
                     collect.load_data(self.data)
+                self.assertEqual((self.data / "projects.json").read_text(encoding="utf-8"), text)
+                self.assertEqual(self.backups(), [])
 
     def test_paths_not_a_list_of_strings_is_rejected(self):
         collect.init_data(self.data, self.legacy)
@@ -182,6 +232,8 @@ class DataFolderTest(unittest.TestCase):
         self.assertEqual([pathlib.Path(p).expanduser() for p in tide["paths"]], [root / "tide-notes"])
         self.assertEqual(projects["moss"]["paths"], [])
         self.assertNotIn("stage", tide)
+        self.assertNotIn("nextStep", tide)
+        self.assertEqual(self.backups(), [])  # 导入出来的已经是新格式，不用再转
         self.assertNotIn("focus", json.loads((self.data / "projects.json").read_text(encoding="utf-8")))
         self.assertTrue(self.legacy.exists())
 
