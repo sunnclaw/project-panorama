@@ -21,8 +21,8 @@
       ],
       "todos": [
         { "text": "Sign the paid apps agreement and fill in tax details", "who": "you", "done": false },
-        { "text": "Write the store description", "who": "claude", "done": true },
-        { "text": "Make two sets of store screenshots", "who": "claude", "done": false }
+        { "text": "Write the store description", "who": "agent", "done": true },
+        { "text": "Make two sets of store screenshots", "who": "agent", "done": false }
       ],
       "blockers": ["In-app purchases can't be created until the price is set"]
     },
@@ -39,7 +39,7 @@
       ],
       "todos": [
         { "text": "Pick a search provider", "who": "you", "done": false },
-        { "text": "Add previous / next links to tutorial pages", "who": "claude", "done": false }
+        { "text": "Add previous / next links to tutorial pages", "who": "agent", "done": false }
       ],
       "blockers": []
     },
@@ -54,7 +54,7 @@
         { "name": "Map view", "done": false }
       ],
       "todos": [
-        { "text": "Try two map tile providers and compare cost", "who": "claude", "done": false }
+        { "text": "Try two map tile providers and compare cost", "who": "agent", "done": false }
       ],
       "blockers": []
     },
@@ -124,11 +124,11 @@
     { "project": "recipe-box", "ago": 15, "by": "you", "type": "milestoneDone", "text": "Launch" },
     { "project": "recipe-box", "ago": 15, "by": "you", "type": "statusChange", "from": "active", "to": "done" },
     { "project": "paper-garden", "ago": 12, "by": "you", "type": "milestoneDone", "text": "Site skeleton" },
-    { "project": "tide-notes", "ago": 9, "by": "claude", "type": "milestoneDone", "text": "Privacy policy page" },
+    { "project": "tide-notes", "ago": 9, "by": "agent", "type": "milestoneDone", "text": "Privacy policy page" },
     { "project": "trail-log", "ago": 5, "by": "you", "type": "statusChange", "from": "paused", "to": "active", "reason": "Hiking season is starting" },
-    { "project": "paper-garden", "ago": 3, "by": "claude", "type": "nextStepDone", "text": "Fix image overflow on phones" },
+    { "project": "paper-garden", "ago": 3, "by": "agent", "type": "nextStepDone", "text": "Fix image overflow on phones" },
     { "project": "tide-notes", "ago": 2, "by": "you", "type": "decision", "text": "Ship 1.0 without iCloud sync", "reason": "Less review risk; add it in 1.1" },
-    { "project": "tide-notes", "ago": 1, "by": "claude", "type": "todoDone", "text": "Write the store description" }
+    { "project": "tide-notes", "ago": 1, "by": "agent", "type": "todoDone", "text": "Write the store description" }
   ],
   "repos": [
     { "name": "tide-notes", "lastAgo": 0, "busy": 0.7, "dirty": 4, "ahead": 3 },

@@ -49,13 +49,13 @@ SCAN_WORKERS = 16  # 同时扫描的仓库数；线程只是等 git 子进程，
 #   nextStep    下一步，"" = 没有
 #   paths       关联的路径列表（仓库或普通文件夹），可以用 ~
 #   milestones  [{ "name": "...", "done": false }]，第一个没完成的就是当前阶段
-#   todos       [{ "text": "...", "who": "you" | "claude", "done": false }]
+#   todos       [{ "text": "...", "who": "you" | "agent", "done": false }]（旧数据里的 "claude" 仍然接受，等同 "agent"）
 #   blockers    ["..."]，卡点
 #
 # events.jsonl  事件，一行一个 JSON 对象，只追加、不修改：
 #   project  项目 id
 #   at       时间，ISO 8601 本地时间，如 "2026-12-07T09:30:00"
-#   by       记录人："you" | "claude"
+#   by       记录人："you" | "agent"；也可以写 agent 自己的名字，页面照原样显示
 #   type     "statusChange" | "decision" | "milestoneDone" | "nextStepDone" | "todoDone"
 #   from/to  只有 statusChange 有：原状态和新状态
 #   text     其余类型的内容：决定、里程碑名、下一步或待办的文字
@@ -63,7 +63,7 @@ SCAN_WORKERS = 16  # 同时扫描的仓库数；线程只是等 git 子进程，
 DATA_DIR = "~/.project-panorama"
 SETTINGS, PROJECTS, EVENTS, PAGE = "settings.json", "projects.json", "events.jsonl", "index.html"
 STATUSES = ("idea", "active", "paused", "done", "dropped")
-WHO = ("you", "claude")
+WHO = ("you", "agent", "claude")  # "claude" 是 v0.2.2 及之前的写法，继续接受
 MAX_STALLED_DAYS = 36500  # 再大 today - timedelta 会越过公元 1 年，derive() 崩；页面从数据里的 maxStalledDays 读
 LANGUAGES = tuple(json.loads((HERE / "strings.json").read_text(encoding="utf-8")))  # 文案表里有的语言就是支持的语言
 DEFAULT_SETTINGS = {
@@ -147,7 +147,7 @@ def import_notes(notes, repos):
             "paths": [r["path"] for r in repos if r["name"] == pid],
             # 规整成 load_data 要的形状：v0.1 页面只看真假，缺 done 或 text 不是字符串也能用
             "milestones": [{"name": str(m.get("name", "")), "done": bool(m.get("done"))} for m in p.get("milestones", [])],
-            "todos": [{"text": str(t.get("text", "")), "who": "you" if t.get("who") in ("你", "you") else "claude", "done": bool(t.get("done"))}
+            "todos": [{"text": str(t.get("text", "")), "who": "you" if t.get("who") in ("你", "you") else "agent", "done": bool(t.get("done"))}
                       for t in p.get("todos", [])],
             "blockers": p.get("blockers", []),
         }
@@ -198,7 +198,7 @@ def read_project(pid, raw):
         ("paths", is_str_list(p["paths"]), "必须是路径字符串的列表，如 [\"D:/Dev/x\"]"),
         ("nextStep", isinstance(p["nextStep"], str), "必须是字符串，没有就写 \"\""),
         ("milestones", is_list_of(p["milestones"], MILESTONE), "必须是 [{\"name\": \"...\", \"done\": false}] 这样的列表"),
-        ("todos", is_list_of(p["todos"], TODO), "必须是 [{\"text\": \"...\", \"who\": \"you\" 或 \"claude\", \"done\": false}] 这样的列表"),
+        ("todos", is_list_of(p["todos"], TODO), "必须是 [{\"text\": \"...\", \"who\": \"you\" 或 \"agent\", \"done\": false}] 这样的列表"),
     ]
     for key, ok, rule in rules:
         if not ok:

@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-A local dashboard for the projects on your machine, kept by you and Claude. It scans your git repos for the numbers (commits, unpushed commits, uncommitted files) and puts them next to what only you know: each project's status, next step, milestones, to-dos, blockers and a timeline of what happened.
+A local dashboard for the projects on your machine, kept by you and your coding agent (Claude Code, Codex, or any other). It scans your git repos for the numbers (commits, unpushed commits, uncommitted files) and puts them next to what only you know: each project's status, next step, milestones, to-dos, blockers and a timeline of what happened.
 
 Zero dependencies: Python 3.9+ and git, one script, one HTML template. Open the generated page by double-clicking it to look; run a small local server when you want to edit on the page.
 
@@ -13,13 +13,13 @@ Zero dependencies: Python 3.9+ and git, one script, one HTML template. Open the 
 - **Projects, not repos.** A project can link several repos, plain folders without git, or nothing yet. Every worktree of a linked repo counts automatically, and commits are never counted twice.
 - **Board** with five statuses: Idea, Active, Paused, Done, Dropped. Done and Dropped are folded away. An **active limit** (3 by default) warns you when you have started too much.
 - **Needs review** lists stalled projects (no commits and no events for 14 days by default), active projects without a next step, and every active project when you are over the limit. **Do now** is built from the active projects' next steps.
-- **Timeline.** Status changes, decisions, finished milestones, next steps and to-dos are recorded as events, with who recorded them (you or Claude) and an optional reason.
+- **Timeline.** Status changes, decisions, finished milestones, next steps and to-dos are recorded as events, with who recorded them (you or your agent) and an optional reason.
 - **Editing on the page** while `serve.py` runs: change status, write or finish the next step, check off to-dos and milestones, record a decision. Dropping a project, going over the active limit or marking a project done with open items asks for confirmation first.
 - **Repos page**: your repos with the project each belongs to, repos that belong to no project yet, and others' repos (downloaded for reference), which never count in any number.
 - **Settings page**: board name, language, active limit, stalled days, folders to scan, your accounts, update check and changelog.
 - **English, 简体中文 and 繁體中文.** The page follows your browser's language unless you pick one in Settings.
-- **Daily briefing**: a prompt for a Claude Code scheduled task that updates the project data each morning and writes you a short briefing. See [docs/daily-briefing-prompt.md](docs/daily-briefing-prompt.md).
-- Charts, draggable and resizable modules, light and dark themes, and calm motion that turns off when your system asks for reduced motion.
+- **Daily briefing**: a prompt for a scheduled agent task that updates the project data each morning and writes you a short briefing. See [docs/daily-briefing-prompt.md](docs/daily-briefing-prompt.md).
+- Charts, modules you can drag, resize, remove and add (any module can go on any page), three colour schemes, each in light and dark, and calm motion that turns off when your system asks for reduced motion.
 
 ## Try the demo
 
@@ -41,7 +41,7 @@ Then open `demo.html` in your browser. The demo uses made-up projects, events an
    ```
 
    It opens `http://127.0.0.1:8765/` in your browser. On first run it creates your data folder and takes you to Settings: add the folders where your projects live (repos up to two levels down are found) and your GitHub accounts, then save.
-3. Add your projects. Creating projects, renaming them and linking paths are not done on the page: ask Claude, or edit `projects.json` in the data folder yourself (format below).
+3. Add your projects. Creating projects, renaming them and linking paths are not done on the page: ask your agent, or edit `projects.json` in the data folder yourself (format below).
 
 Stop the server with Ctrl+C.
 
@@ -76,11 +76,11 @@ To back up your data with history, make the data folder a git repo (`git init` i
 
 ### The local server
 
-`serve.py` uses only the Python standard library and listens on `127.0.0.1` only, so other machines on your network can't reach it. It re-reads the data files on every request, so changes Claude makes to the files show up on the next reload. This is a deliberate change from the earlier "no server" design: you can still just double-click the page, and the server is an optional process that adds editing ([ADR 0002](docs/adr/0002-local-server-for-editing.md)).
+`serve.py` uses only the Python standard library and listens on `127.0.0.1` only, so other machines on your network can't reach it. It re-reads the data files on every request, so changes your agent makes to the files show up on the next reload. This is a deliberate change from the earlier "no server" design: you can still just double-click the page, and the server is an optional process that adds editing ([ADR 0002](docs/adr/0002-local-server-for-editing.md)).
 
-## Let Claude keep it up to date
+## Let your agent keep it up to date
 
-The data files are a contract that Claude can read and write directly. Set the prompt in [docs/daily-briefing-prompt.md](docs/daily-briefing-prompt.md) as a Claude Code scheduled task. Every morning it looks at what changed in your repos and sessions, updates statuses and next steps, records events as Claude, refreshes the page and writes a briefing in the language from your settings. On Mondays it adds a review of everything in Needs review. It never creates a project on its own: when it finds an active repo that belongs to no project, it proposes one in the briefing and you decide.
+The data files are a contract that any agent can read and write directly. Set the prompt in [docs/daily-briefing-prompt.md](docs/daily-briefing-prompt.md) as a scheduled task in your agent (Claude Code, Codex, or anything that can run a prompt on a schedule). Every morning it looks at what changed in your repos and sessions, updates statuses and next steps, records events as the agent, refreshes the page and writes a briefing in the language from your settings. On Mondays it adds a review of everything in Needs review. It never creates a project on its own: when it finds an active repo that belongs to no project, it proposes one in the briefing and you decide.
 
 ## Updates and privacy
 
@@ -113,7 +113,7 @@ Updating is up to you: run `git pull` in the code folder, or download the zip an
 - Several worktrees of one repo each get a row, but their commits are counted once.
 - "Unpushed commits" counts commits on the current branch that no remote has; a repo without a remote shows "No remote".
 - A fork whose `origin` is your account counts as yours.
-- If the page and Claude write `projects.json` at the same moment, the later write wins. Files are never left half-written.
+- If the page and your agent write `projects.json` at the same moment, the later write wins. Files are never left half-written.
 - The layout is saved in the browser's localStorage, so another browser or cleared site data shows the default layout.
 
 ## License

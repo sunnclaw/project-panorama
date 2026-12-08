@@ -7,7 +7,7 @@
   python3 serve.py --port <端口>    换一个端口，默认 8765
   python3 serve.py --update-url <地址>  检查更新时读的地址（测试用），也可以用环境变量 PANORAMA_UPDATE_URL
 
-接口（每次请求都重新读数据文件，所以 Claude 直接改文件也能马上看到）：
+接口（每次请求都重新读数据文件，所以 agent 直接改文件也能马上看到）：
   GET  /            看板页面，可以编辑；重新扫描仓库
   GET  /api/state   完整状态：设置、项目、事件、扫描结果，和静态网页里的数据一样；重新扫描仓库
   POST /api/action  执行一个操作，请求体是 JSON；成功返回 {"state": 完整状态}，失败返回 400 和 {"error": 错误代码}；请求体超过 1 MB 返回 413
@@ -93,7 +93,7 @@ def next_step_done(data_dir, action):
 
 def check_off(field, key, event_type):
     """勾掉一项：{"type": ..., "project": id, "text": 这一项的文字, "reason": 可选}。
-    按文字认第一个没完成的那项，不按序号：Claude 同时增删了条目，序号会错位。"""
+    按文字认第一个没完成的那项，不按序号：agent 同时增删了条目，序号会错位。"""
     def act(data_dir, action):
         projects, pid, text, reason = read_project_action(data_dir, action, "text", "reason")
         items = projects[pid][field]
@@ -190,7 +190,7 @@ ACTIONS = {
     "settings": settings, "statusChange": status_change, "setNextStep": set_next_step, "nextStepDone": next_step_done, "decision": decision,
     "todoDone": check_off("todos", "text", "todoDone"), "milestoneDone": check_off("milestones", "name", "milestoneDone"),
 }
-LOCK = threading.Lock()  # 同一个服务里的写入一个一个来；和 Claude 同时写时按“后写的覆盖先写的”
+LOCK = threading.Lock()  # 同一个服务里的写入一个一个来；和 agent 同时写时按“后写的覆盖先写的”
 
 
 class Handler(BaseHTTPRequestHandler):

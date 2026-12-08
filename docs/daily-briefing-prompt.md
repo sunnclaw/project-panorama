@@ -1,6 +1,6 @@
 # Daily briefing prompt
 
-Give the prompt below to a Claude Code scheduled task (or any agent that can run on a schedule) and run it once every morning. Replace `<code folder>` with where this repository lives on your machine and `<data folder>` with your data folder (`~/.project-panorama` unless you start the tools with `--data`).
+Give the prompt below to any agent that can run on a schedule (a Claude Code scheduled task, a Codex automation, a cron job that starts your agent) and run it once every morning. Replace `<code folder>` with where this repository lives on your machine and `<data folder>` with your data folder (`~/.project-panorama` unless you start the tools with `--data`).
 
 The file formats it describes are the same contract documented at the top of `collect.py`. If one changes, change the other.
 
@@ -17,12 +17,12 @@ Code folder: `<code folder>` (`collect.py`, `serve.py`). Data folder: `<data fol
   - `nextStep`: the one concrete thing to do next, `""` if none. Every active project should have one.
   - `paths`: linked repos or plain folders, `~` allowed
   - `milestones`: `[{ "name": "...", "done": false }]`; the first one not done is the current stage
-  - `todos`: `[{ "text": "...", "who": "you" | "claude", "done": false }]`
+  - `todos`: `[{ "text": "...", "who": "you" | "agent", "done": false }]` (older files may say `"claude"`; treat it as `"agent"` and leave it as it is)
   - `blockers`: `["..."]`
 - `events.jsonl`: the timeline, one JSON object per line, append only. Never edit or delete existing lines. Each event has:
   - `project`: project id
   - `at`: local time, ISO 8601 without time zone, e.g. `"2026-12-07T09:30:00"`
-  - `by`: who recorded it. Always `"claude"` for events you write.
+  - `by`: who recorded it. Always `"agent"` for events you write.
   - `type`: `"statusChange"` (with `from` and `to`), `"decision"`, `"milestoneDone"`, `"nextStepDone"` or `"todoDone"` (with `text`: the decision, milestone name, next step or to-do)
   - `reason`: optional, why
 - `briefings/`: one file per day, `YYYY-MM-DD.md`.
@@ -39,13 +39,13 @@ Steps:
      ```
 
    - For repos with activity, look at `git -C <path> log --since=yesterday --all --format='%h %cd %s' --date=short` and `git -C <path> status --short`.
-   - Read the project memory in `~/.claude/projects/*/memory/`.
-   - For session logs changed since yesterday (`~/.claude/projects/*/*.jsonl`), use a script to pull out only the last few user messages and the last assistant reply. Don't read whole files.
+   - Read what your own agent keeps about these projects: its memory files and the session logs changed since yesterday. Where they live depends on the agent; for Claude Code it is `~/.claude/projects/*/memory/` and `~/.claude/projects/*/*.jsonl`. If your agent keeps neither, skip this and go by the repos.
+   - For session logs, use a script to pull out only the last few user messages and the last assistant reply. Don't read whole files.
    - Read yesterday's briefing, if there is one, to compare.
 2. **Update `projects.json` and `events.jsonl`.** Only write what you have evidence for; when unsure, leave it as it is.
-   - A milestone, to-do or next step was finished: set `done: true` (for a next step, replace `nextStep` with the new one, or `""` if it isn't clear yet) and append a `milestoneDone`, `todoDone` or `nextStepDone` event with `by: "claude"`.
-   - A project's status clearly changed (for example work has stopped and the user said so): change `status` and append a `statusChange` event with `from`, `to`, `by: "claude"` and a `reason`.
-   - The user made a decision in a session (cut a feature, changed direction): append a `decision` event with `by: "claude"`.
+   - A milestone, to-do or next step was finished: set `done: true` (for a next step, replace `nextStep` with the new one, or `""` if it isn't clear yet) and append a `milestoneDone`, `todoDone` or `nextStepDone` event with `by: "agent"`.
+   - A project's status clearly changed (for example work has stopped and the user said so): change `status` and append a `statusChange` event with `from`, `to`, `by: "agent"` and a `reason`.
+   - The user made a decision in a session (cut a feature, changed direction): append a `decision` event with `by: "agent"`.
    - Keep `nextStep` current for every active project. There is no separate "do now" list any more: it is built from the active projects' next steps.
    - Add new blockers and to-dos, remove resolved blockers. Plain text edits like these don't get events.
    - **Never create a project.** If one of your own repos in `unassigned` has recent activity, propose a new project in the briefing (suggested title, status and which paths to link) and let the user decide.
@@ -53,7 +53,7 @@ Steps:
 4. **Write `briefings/<today>.md`**, no longer than one screen, in the language from `settings.json`. If `language` is `""`, use the language the projects are written in. Include:
    - one sentence on the overall picture;
    - what changed since yesterday (one or two lines per project; skip projects with no change);
-   - the three things that matter most today, saying which the user must do and which Claude can do;
+   - the three things that matter most today, saying which the user must do and which the agent can do;
    - new or unresolved blockers;
    - risks to flag (for example many unpushed commits);
    - proposed new projects, if any (see step 2).

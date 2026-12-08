@@ -178,7 +178,7 @@ class DataFolderTest(unittest.TestCase):
         self.assertEqual(projects["moss"]["status"], "paused")
         self.assertEqual(tide["milestones"], [{"name": "功能开发", "done": True}, {"name": "定价", "done": False}])
         self.assertEqual(tide["blockers"], ["定价没定"])
-        self.assertEqual(tide["todos"], [{"text": "拍板价格", "who": "you", "done": False}, {"text": "写文案", "who": "claude", "done": False}])
+        self.assertEqual(tide["todos"], [{"text": "拍板价格", "who": "you", "done": False}, {"text": "写文案", "who": "agent", "done": False}])
         self.assertEqual([pathlib.Path(p).expanduser() for p in tide["paths"]], [root / "tide-notes"])
         self.assertEqual(projects["moss"]["paths"], [])
         self.assertNotIn("stage", tide)
@@ -194,7 +194,7 @@ class DataFolderTest(unittest.TestCase):
         self.assertTrue(collect.init_data(self.data, self.legacy))
         a = collect.load_data(self.data)[1]["a"]
         self.assertEqual(a["milestones"], [{"name": "x", "done": False}, {"name": "y", "done": True}])
-        self.assertEqual(a["todos"], [{"text": "3", "who": "you", "done": False}, {"text": "", "who": "claude", "done": False}])
+        self.assertEqual(a["todos"], [{"text": "3", "who": "you", "done": False}, {"text": "", "who": "agent", "done": False}])
 
     def test_second_run_does_not_import_again(self):
         self.write_legacy()

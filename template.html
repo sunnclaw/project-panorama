@@ -4,25 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title></title>
+<script>try { document.documentElement.dataset.theme = localStorage.getItem('panorama-theme') || 'mint'; } catch {}</script>
 <style>
+/* 三套配色：青瓷（默认）、墨蓝、暖纸。每套有浅色和深色，跟着系统走。写成属性选择器，设置页的预览卡片也能各用各的颜色。
+   正文、次要文字、强调色在卡片和页面底色上的对比度都不低于 4.5 */
+:root, [data-theme="mint"] { --bg: #f4f8f6; --surface: #ffffff; --line: #e6ece9; --text: #1c2421; --text-2: #5d6a65; --accent: #007b63; --accent-soft: #e0f4ee; --glass: rgba(255,255,255,.78); }
+[data-theme="ink"] { --bg: #ebeff7; --surface: #ffffff; --line: #dce2ee; --text: #1a2030; --text-2: #566075; --accent: #3a52d0; --accent-soft: #e4e9fb; --glass: rgba(255,255,255,.78); }
+[data-theme="paper"] { --bg: #f6f1e8; --surface: #fffdf8; --line: #eae2d5; --text: #2a231c; --text-2: #6e6356; --accent: #a64a23; --accent-soft: #f7e8dd; --glass: rgba(255,253,248,.8); }
 :root {
   color-scheme: light;
-  --bg: #f4f8f6; --surface: #ffffff; --line: #e6ece9;
-  --text: #1c2421; --text-2: #63706b; --accent: #00a383; --accent-soft: #e3f5f0;
   --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #8a63d2; --s-other: #b9c3bf;
   --warn: #b26a00; --warn-soft: #fff4e0;
-  --glass: rgba(255,255,255,.78); --shadow: 0 1px 2px rgba(20,40,32,.04), 0 8px 24px rgba(20,40,32,.06);
+  --shadow: 0 1px 2px rgba(20,40,32,.04), 0 8px 24px rgba(20,40,32,.06);
   --lift: 0 2px 4px rgba(20,40,32,.06), 0 18px 40px rgba(20,40,32,.14);
   --ease: cubic-bezier(.2,.8,.2,1);
 }
 @media (prefers-color-scheme: dark) {
+  :root, [data-theme="mint"] { --bg: #131816; --surface: #1b211f; --line: #2a3330; --text: #ecf1ef; --text-2: #96a39e; --accent: #2cc5a4; --accent-soft: #17332d; --glass: rgba(30,37,34,.78); }
+  [data-theme="ink"] { --bg: #11141b; --surface: #191d27; --line: #2a3040; --text: #e9edf5; --text-2: #939db0; --accent: #8ea3ff; --accent-soft: #1f2947; --glass: rgba(28,32,43,.78); }
+  [data-theme="paper"] { --bg: #181512; --surface: #221e1a; --line: #362f29; --text: #f1ebe3; --text-2: #a89c8e; --accent: #eb9865; --accent-soft: #3a2a1f; --glass: rgba(34,30,26,.78); }
   :root {
     color-scheme: dark;
-    --bg: #131816; --surface: #1b211f; --line: #2a3330;
-    --text: #ecf1ef; --text-2: #96a39e; --accent: #2cc5a4; --accent-soft: #17332d;
     --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #9b7be6; --s-other: #56615d;
     --warn: #e7a84a; --warn-soft: #33290f;
-    --glass: rgba(30,37,34,.78); --shadow: 0 1px 2px rgba(0,0,0,.3); --lift: 0 18px 40px rgba(0,0,0,.5);
+    --shadow: 0 1px 2px rgba(0,0,0,.3); --lift: 0 18px 40px rgba(0,0,0,.5);
   }
 }
 * { box-sizing: border-box; }
@@ -33,10 +38,10 @@ h4 { font-size: 13px; margin: 18px 0 6px; color: var(--text-2); font-weight: 600
 .sub { color: var(--text-2); font-size: 13px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
 
-/* 模块网格：12 列，模块可拖动排序、拖右下角改尺寸 */
-#grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 14px; align-items: start; margin-top: 22px; }
-.mod { position: relative; display: flex; flex-direction: column; min-width: 0; box-shadow: var(--shadow);
-  transition: box-shadow .3s var(--ease), border-color .3s var(--ease);
+/* 模块按 12 列定位，位置和高度由 arrange() 算：可以拖到任意一列，拖右下角改尺寸 */
+#grid { position: relative; margin-top: 22px; }
+.mod { position: absolute; display: flex; flex-direction: column; min-width: 0; box-shadow: var(--shadow);
+  transition: box-shadow .3s var(--ease), border-color .3s var(--ease), background-color .3s var(--ease);
   animation: rise .5s var(--ease) backwards; animation-delay: calc(var(--i) * 55ms); }
 .mod:hover { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
 .mod.drag { z-index: 5; pointer-events: none; box-shadow: var(--lift); transition: box-shadow .2s; }
@@ -49,7 +54,6 @@ h4 { font-size: 13px; margin: 18px 0 6px; color: var(--text-2); font-weight: 600
 .rz { position: absolute; right: 2px; bottom: 2px; width: 22px; height: 22px; cursor: nwse-resize; opacity: 0; transition: opacity .2s; touch-action: none; }
 .rz::after { content: ""; position: absolute; right: 5px; bottom: 5px; width: 9px; height: 9px; border-right: 2px solid var(--text-2); border-bottom: 2px solid var(--text-2); border-radius: 0 0 4px 0; }
 .mod:hover .rz, .rz:active { opacity: .7; }
-@media (max-width: 760px) { .mod { grid-column: 1 / -1 !important; } }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px 20px; }
@@ -85,7 +89,7 @@ svg text { fill: var(--text-2); font-size: 11px; }
 /* 设置页：一项一行，标签在上 */
 .edit textarea { font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; resize: vertical; }
 fieldset.edit { border: 0; padding: 0; margin: 0; }
-.field { flex-basis: 100%; display: grid; gap: 4px; max-width: 560px; font-size: 13px; margin-bottom: 6px; }
+.field { flex: 1 1 300px; align-self: start; display: grid; gap: 4px; font-size: 13px; margin-bottom: 6px; } /* 模块宽就多排几栏，不在右边留白 */
 .edit button { cursor: pointer; background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .edit button:disabled { opacity: .5; cursor: default; }
 .edit :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -139,7 +143,7 @@ ol.timeline li { margin: 0 0 12px; }
 ol.timeline time { color: var(--text-2); font-size: 13px; margin-right: 8px; font-variant-numeric: tabular-nums; }
 .by { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 0 8px; border-radius: 99px; margin-right: 8px; border: 1px solid var(--line); }
 .by::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--s2); }
-.by[data-by=claude]::before { background: var(--s1); }
+.by:not([data-by=you])::before { background: var(--s1); }
 #tip { position: fixed; pointer-events: none; background: var(--text); color: var(--bg); font-size: 12px; padding: 6px 10px; border-radius: 8px; white-space: pre; opacity: 0; transition: opacity .15s; z-index: 9; }
 .hit { fill: transparent; transition: fill .15s; }
 .hit:hover { fill: color-mix(in srgb, var(--line) 50%, transparent); }
@@ -157,12 +161,13 @@ ol.timeline time { color: var(--text-2); font-size: 13px; margin-right: 8px; fon
 #dock button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #pill { position: absolute; top: 6px; bottom: 6px; left: 0; border-radius: 16px; background: var(--accent-soft); transition: transform .4s var(--ease), width .4s var(--ease); }
 #dock .sep { width: 1px; margin: 8px 4px; background: var(--line); }
-/* dock 自动下潜：只在有鼠标悬停的设备上，触屏一直显示；键盘聚焦到 dock 时也浮出来 */
+/* dock 自动下潜：只在有鼠标悬停的设备上，触屏一直显示；用键盘聚焦到 dock 时也浮出来 */
 #dock { transition: transform .5s var(--ease); }
 #dockhint { position: fixed; left: 50%; bottom: 6px; width: 44px; height: 4px; margin-left: -22px; border-radius: 2px; background: var(--text-2); opacity: 0; transition: opacity .4s; z-index: 7; pointer-events: none; }
 @media (hover: hover) {
-  #dock.away:not(:focus-within) { transform: translate(-50%, calc(100% + 30px)); }
-  #dock.away:not(:focus-within) + #dockhint { opacity: .35; }
+  /* 只认键盘焦点：鼠标点过的按钮会一直留着焦点，用 :focus-within 的话点完就再也不下潜 */
+  #dock.away:not(:has(:focus-visible)) { transform: translate(-50%, calc(100% + 30px)); }
+  #dock.away:not(:has(:focus-visible)) + #dockhint { opacity: .35; }
 }
 /* 更新记录：一个版本一个可折叠的块 */
 details.ver { border-top: 1px solid var(--line); }
@@ -175,6 +180,38 @@ details.ver summary:hover { color: var(--accent); }
 details.ver summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 details.ver summary .sub { font-weight: 400; margin-left: auto; }
 details.ver[open] ul { animation: rise .4s var(--ease) backwards; padding-bottom: 12px; }
+/* 拖动或改尺寸时：整页垫一层点阵，模块变成半透明露出它，指针周围的点鼓起来（见 drawField） */
+#field { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; opacity: 0; transition: opacity .4s var(--ease); }
+body.arranging #field { opacity: 1; }
+body.arranging .mod:not(.drag) { background-color: color-mix(in srgb, var(--surface) 58%, transparent); }
+/* 配色选择：每张卡片用自己那套颜色画，本身就是预览 */
+.themes { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.theme { position: relative; display: grid; gap: 2px; padding: 14px; border-radius: 14px; background: var(--bg); color: var(--text); border: 1px solid var(--line); cursor: pointer; font-size: 14px; transition: transform .25s var(--ease), box-shadow .25s var(--ease); }
+.theme:hover { transform: translateY(-2px); }
+.theme input { position: absolute; opacity: 0; pointer-events: none; }
+.theme:has(:checked) { box-shadow: 0 0 0 2px var(--accent); border-color: transparent; }
+.theme:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 4px; }
+.theme .swatch { display: flex; align-items: center; gap: 8px; padding: 12px; margin-bottom: 8px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); }
+.theme .swatch i { height: 8px; border-radius: 4px; background: var(--text); }
+.theme .swatch i:first-child { width: 26px; height: 26px; border-radius: 9px; background: var(--accent); }
+.theme .swatch i:nth-child(2) { flex: 1; opacity: .8; }
+.theme .swatch i:last-child { width: 28%; height: 20px; border-radius: 10px; background: var(--accent-soft); }
+.themes + .sub { margin: 12px 0 0; }
+/* 模块右上角的移除按钮 */
+.mhead .x { margin-left: auto; margin-right: -8px; width: 24px; height: 24px; border: 0; border-radius: 8px; background: none; color: var(--text-2); font-size: 16px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity .2s, background-color .2s; }
+.mod:hover .x, .mhead .x:focus-visible { opacity: .8; }
+.mhead .x:hover { background: var(--accent-soft); color: var(--accent); }
+@media (hover: none) { .mhead .x { opacity: .6; } }
+/* 添加模块的弹窗 */
+#adder { width: min(420px, calc(100vw - 32px)); padding: 22px; color: var(--text); box-shadow: var(--lift); }
+#adder::backdrop { background: rgba(16,28,24,.35); }
+#adder[open] { animation: rise .3s var(--ease); }
+#adder h3 { margin: 0 0 2px; font-size: 17px; }
+.picks { display: grid; gap: 6px; margin: 14px 0; max-height: 50vh; overflow: auto; padding: 2px; }
+.picks button { display: flex; justify-content: space-between; align-items: center; gap: 12px; font: inherit; color: var(--text); text-align: left; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; transition: border-color .2s, transform .2s var(--ease); }
+.picks button:hover { border-color: var(--accent); transform: translateX(2px); }
+.picks button:focus-visible, .mhead .x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#grid > .sub { grid-column: 1 / -1; text-align: center; padding: 60px 0; }
 /* 新手教程 */
 #tour { position: fixed; inset: 0; z-index: 20; animation: fade .4s both; }
 #tour .hole { position: fixed; border-radius: 20px; box-shadow: 0 0 0 200vmax rgba(16,28,24,.5); pointer-events: none; }
@@ -193,7 +230,8 @@ details.ver[open] ul { animation: rise .4s var(--ease) backwards; padding-bottom
 .tcard button:active { transform: scale(.96); }
 .tcard button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @keyframes fade { from { opacity: 0; } }
-@media (max-width: 480px) { #dock { gap: 0; } #dock button { padding: 8px 8px; font-size: 12px; } } /* 四个页签加重置，窄屏上也放得下 */
+#dock button { white-space: nowrap; }
+@media (max-width: 480px) { #dock { gap: 0; } #dock button { padding: 8px 6px; font-size: 12px; } } /* 四个页签加添加和重置，窄屏上也放得下 */
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
@@ -205,6 +243,7 @@ details.ver[open] ul { animation: rise .4s var(--ease) backwards; padding-bottom
 </main>
 <nav id="dock"><div id="pill"></div></nav>
 <div id="dockhint"></div>
+<canvas id="field" aria-hidden="true"></canvas>
 <div id="tip"></div>
 <script>window.DATA = /*DATA*/null; window.STRINGS = /*STRINGS*/null; window.CHANGELOG = /*CHANGELOG*/null;</script>
 <script>
@@ -366,7 +405,7 @@ const projectLink = id => el('a', { href: '#project/' + encodeURIComponent(id) }
 mod('kpi', 'overview', t('kpi.title'), 12, () => el('div', { class: 'kpis' }, [
   [D.activeCount, t('kpi.active'), D.settings.activeLimit],
   [todos.filter(mine).length, t('kpi.yours')],
-  [todos.length - todos.filter(mine).length, t('kpi.claude')],
+  [todos.length - todos.filter(mine).length, t('kpi.agent')],
   [sum(D.repos.map(r => r.ahead || 0)), t('kpi.unpushed')],
   [sum(D.repos.map(r => r.dirty)), t('kpi.dirty')],
 ].map(([n, label, limit]) => {
@@ -383,7 +422,7 @@ mod('doNow', 'overview', t('doNow.title'), 6, () => D.doNow.length
   ? el('ol', { class: 'do-now' }, D.doNow.map(f => el('li', {}, f.nextStep, el('div', { class: 'sub' }, P[f.project].title))))
   : el('div', { class: 'sub' }, t('doNow.empty')));
 
-mod('activity', 'overview', t('activity.title'), 7, () => {
+mod('activity', 'overview', t('activity.title'), 12, () => {
   // 按项目分组：前 3 个项目各一种颜色，其余项目合一组，未归属的仓库合一组
   const daily = list => D.days.map((_, i) => sum(list.map(r => r.daily[i])));
   const top = tracked.filter(p => p.daily && sum(p.daily)).sort((a, b) => sum(b.daily) - sum(a.daily));
@@ -421,17 +460,17 @@ mod('progress', 'overview', t('progress.title'), 6, () => tracked.filter(r => P[
 mod('split', 'overview', t('split.title'), 6, () => {
   const rows = tracked.filter(r => P[r.id].todos.length), max = Math.max(...rows.map(r => P[r.id].todos.length));
   return [
-    el('div', { class: 'legend' }, el('span', {}, el('i', { style: 'background:var(--s2)' }), t('split.yours')), el('span', {}, el('i', { style: 'background:var(--s1)' }), t('split.claude'))),
+    el('div', { class: 'legend' }, el('span', {}, el('i', { style: 'background:var(--s2)' }), t('split.yours')), el('span', {}, el('i', { style: 'background:var(--s1)' }), t('split.agent'))),
     el('div', { class: 'rows' }, rows.map((r, i) => {
       const td = P[r.id].todos, you = td.filter(mine).length, ai = td.length - you;
       const stack = el('div', { class: 'stack growX', style: `--d:${i};width:${td.length / max * 100}%` }, el('i', { style: `flex:${you};background:var(--s2)` }), el('i', { style: `flex:${ai};background:var(--s1)` }));
-      hover(stack, `${title(r)}\n${t('split.yours')}　${fmt(you)}\n${t('split.claude')}　${fmt(ai)}`);
+      hover(stack, `${title(r)}\n${t('split.yours')}　${fmt(you)}\n${t('split.agent')}　${fmt(ai)}`);
       return [el('div', {}, title(r)), el('div', {}, stack), el('div', { class: 'sub' }, t('split.count', { you: fmt(you), ai: fmt(ai) }))];
     }))];
 });
 
 // ---------- 看板和项目详情 ----------
-const BY = { you: t('by.you'), claude: t('by.claude') };
+const BY = { you: t('by.you'), agent: t('by.agent'), claude: 'Claude' }; // 旧数据里的 claude 照原样显示；别的名字（比如 codex）也原样显示
 const EVENT = { statusChange: t('event.statusChange'), decision: t('event.decision'), milestoneDone: t('event.milestoneDone'), nextStepDone: t('event.nextStepDone'), todoDone: t('event.todoDone') };
 const eventText = e => e.type === 'statusChange' ? `${STATUS[e.from] || e.from} → ${STATUS[e.to] || e.to}` : e.text || '';
 const byTag = by => el('span', { class: 'by', 'data-by': by }, BY[by] || by);
@@ -473,7 +512,7 @@ function projectDetail(id) {
     p.milestones.length ? [el('h4', {}, t('milestones')), el('ul', {}, p.milestones.map(m => el('li', { class: m.done ? 'done' : '' },
       m.done ? null : checkItem(id, 'milestoneDone', m.name), t(m.done ? 'milestone.done' : 'milestone.open', { name: m.name }))))] : null,
     you.length ? [el('h4', {}, t('todos.yours', { n: fmt(you.length) })), todoList(id, you, 'var(--s2)')] : null,
-    ai.length ? [el('h4', {}, t('todos.claude', { n: fmt(ai.length) })), todoList(id, ai, 'var(--s1)')] : null,
+    ai.length ? [el('h4', {}, t('todos.agent', { n: fmt(ai.length) })), todoList(id, ai, 'var(--s1)')] : null,
     p.blockers.length ? el('div', { class: 'blockers' }, el('h4', {}, t('blockers')), el('ul', {}, p.blockers.map(b => el('li', {}, b)))) : null,
     el('h4', {}, t('timeline')),
     events.length ? el('ol', { class: 'timeline' }, events.map(e => el('li', {},
@@ -483,7 +522,7 @@ function projectDetail(id) {
     : el('div', { class: 'sub' }, t('timeline.empty')));
 }
 
-mod('dirty', 'repos', t('dirty.title'), 5, () => {
+mod('dirty', 'repos', t('dirty.title'), 12, () => {
   const list = D.unassigned.filter(r => r.dirty).sort((a, b) => b.dirty - a.dirty), max = list[0]?.dirty || 1;
   return el('div', { class: 'rows' }, list.map((r, i) => {
     const bar = el('div', {}, el('div', { class: 'bar growX', style: `--d:${i};width:${r.dirty / max * 100}%` }));
@@ -492,7 +531,7 @@ mod('dirty', 'repos', t('dirty.title'), 5, () => {
   }));
 });
 
-mod('table', 'repos', t('table.title'), 7, () => el('table', {},
+mod('table', 'repos', t('table.title'), 12, () => el('table', {},
   el('tr', {}, ['col.repo', 'col.project', 'col.branch', 'stat.last', 'col.commits', 'stat.unpushed', 'col.dirty'].map((k, i) => el('th', { class: i > 3 ? 'n' : '' }, t(k)))),
   D.repos.map(r => el('tr', {},
     el('td', {}, r.name, el('div', { class: 'sub' }, r.path)), el('td', {}, r.projects.map(id => P[id].title).join(', ') || '—'),
@@ -543,7 +582,17 @@ mod('settings', 'settings', t('settings.title'), 12, () => {
 // 只有本地服务会联网检查（serve.py 读 GitHub 上的最新 Release）；静态网页只显示上次检查的结果
 // 更新相关的操作只重画“更新”模块，不动设置表单里正在填、还没保存的内容
 function redrawUpdates() { grid.querySelector('[data-id="updates"] .mbody')?.replaceWith(el('div', { class: 'mbody' }, MODS.updates.render())); }
-mod('updates', 'settings', t('updates.title'), 12, () => {
+// 配色只存在这个浏览器里：没有本地服务、只读打开时也能换
+mod('theme', 'settings', t('theme.title'), 12, () => [
+  el('div', { class: 'themes', role: 'radiogroup', 'aria-label': t('theme.title') },
+    [['mint', t('theme.mint'), t('theme.mintHint')], ['ink', t('theme.ink'), t('theme.inkHint')], ['paper', t('theme.paper'), t('theme.paperHint')]].map(([id, name, hint]) => {
+      const input = el('input', { type: 'radio', name: 'theme', value: id });
+      input.checked = id === document.documentElement.dataset.theme;
+      input.onchange = () => { document.documentElement.dataset.theme = id; try { localStorage.setItem('panorama-theme', id); } catch {} };
+      return el('label', { class: 'theme', 'data-theme': id }, input, el('span', { class: 'swatch', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')), el('b', {}, name), el('span', { class: 'sub' }, hint));
+    })),
+  el('p', { class: 'sub' }, t('theme.hint'))]);
+mod('updates', 'settings', t('updates.title'), 5, () => {
   const c = D.settings.lastUpdateCheck, msg = el('span', { class: 'err', role: 'alert' });
   const news = D.updateAvailable && [ // 有新版本时 Release 说明排在最上面
     el('h4', {}, t('updates.available', { version: c.latest })), el('div', { style: 'white-space:pre-wrap' }, c.notes),
@@ -571,8 +620,8 @@ mod('updates', 'settings', t('updates.title'), 12, () => {
 });
 // 更新记录随代码一起嵌进网页（collect.render），不联网也能看
 // 只展开最新的一个版本，其余收起，点版本号展开
-mod('changelog', 'settings', t('changelog.title'), 12, () => window.CHANGELOG[LANG].map((v, i) =>
-  el('details', i ? { class: 'ver' } : { class: 'ver', open: '' },
+mod('changelog', 'settings', t('changelog.title'), 7, () => window.CHANGELOG[LANG].map(v =>
+  el('details', { class: 'ver' },
     el('summary', {}, 'v' + v.version + (v.version === D.version ? t('changelog.current') : ''), el('span', { class: 'sub' }, t('changelog.count', { n: fmt(v.changes.length) }))),
     el('ul', {}, v.changes.map(x => el('li', {}, x))))));
 
@@ -587,12 +636,12 @@ const VIEWS = [
 const say = msg => document.getElementById('saved').textContent = msg;
 // 先试 artifact 自带的 db（发布版在沙盒里），不行就用浏览器的 localStorage（本地直接打开时）
 const store = (() => {
-  const KEY = 'dashboard-layout-v1'; let ref = null;
+  const KEY = 'dashboard-layout-v2'; let ref = null; // v1 存的是旧默认尺寸，会把新默认盖掉，所以不再读
   return {
     async load() {
       try {
         const db = window.claude && await claude.use('db');
-        if (db) { const r = db.doc('layout/main'), s = await r.get(); ref = r; return s.exists ? s.data() : null; }
+        if (db) { const r = db.doc('layout/v2'), s = await r.get(); ref = r; return s.exists ? s.data() : null; }
       } catch {}
       try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; }
     },
@@ -607,48 +656,109 @@ function normalize(saved) {
   layout = {};
   for (const [v] of VIEWS) {
     const all = Object.values(MODS).filter(m => m.view === v);
-    const kept = (saved?.[v] || []).filter(it => MODS[it.id]?.view === v).map(it => ({ id: it.id, w: clamp(it.w | 0, 3, 12), h: it.h || null }));
-    layout[v] = [...kept, ...all.filter(m => !kept.some(k => k.id === m.id)).map(m => ({ id: m.id, w: m.w, h: null }))]; // 新模块排在后面
+    // 任何模块都可以放到任何一页；off 是被移除的，留在列表里，这样它不会被当成新模块又加回来
+    const kept = (saved?.[v] || []).filter((it, i, a) => MODS[it.id] && a.findIndex(o => o.id === it.id) === i).map(it => { const w = clamp(it.w | 0, 3, 12); return { id: it.id, w, h: it.h || null, x: it.x ? clamp(it.x | 0, 1, 13 - w) : null, off: !!it.off }; });
+    layout[v] = [...kept, ...all.filter(m => !kept.some(k => k.id === m.id)).map(m => ({ id: m.id, w: m.w, h: null, x: null, off: false }))]; // 新模块排在后面
+    // 没定过起始列的，按顺序从左往右排，一行放不下就从头开始
+    let cur = 1;
+    for (const it of layout[v]) if (!it.off) { if (!it.x) { if (cur + it.w > 13) cur = 1; it.x = cur; } cur = it.x + it.w; }
   }
 }
 const grid = document.getElementById('grid');
 const item = sec => layout[view].find(it => it.id === sec.dataset.id);
-const applySize = (sec, it) => { sec.style.gridColumn = `span ${it.w}`; sec.style.height = it.h ? it.h + 'px' : ''; };
+const GAP = 14, colWidth = () => (grid.clientWidth + GAP) / 12;
+const geo = new Map(); // 每个模块上一次排出来的位置 { x, w, y, h }：x、w 是列，y、h 是像素
+// 排版。每个模块有自己的起始列 x 和宽度 w；按列表顺序一个个放，每个都尽量往上靠，直到被它那几列里已经放好的模块挡住。
+// 所以横向可以放在任意一列、留空也行，纵向不留空；两个模块只要列不重叠就会并排。
+// pin 是正在拖或正在改尺寸的模块，key 是它想排到的高度：别的模块按自己的中线高度和它比先后。
+function arrange(pin, key) {
+  const one = innerWidth <= 760; // 窄屏：一列到底
+  const list = layout[view].filter(it => !it.off).map(it => ({ it, sec: grid.querySelector(`:scope > [data-id="${it.id}"]`) })).filter(o => o.sec);
+  for (const { it, sec } of list) { sec.style.width = (one ? grid.clientWidth : it.w * colWidth() - GAP) + 'px'; sec.style.height = it.h ? it.h + 'px' : ''; }
+  for (const o of list) { // 量高度。定了高度的至少要装得下内容，不出滚动条
+    const body = o.sec.querySelector('.mbody');
+    o.h = o.sec.offsetHeight - body.clientHeight + body.scrollHeight;
+    if (o.it.h && o.h > o.it.h) o.sec.style.height = (o.it.h = Math.ceil(o.h)) + 'px';
+  }
+  if (pin) { const k = o => o.it === pin ? key : geo.has(o.it) ? geo.get(o.it).y + geo.get(o.it).h / 2 : 1e9; list.sort((a, b) => k(a) - k(b)); }
+  const over = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w, done = [];
+  for (const o of list) {
+    o.x = one ? 1 : clamp(o.it.x || 1, 1, 13 - o.it.w); o.w = one ? 12 : o.it.w;
+    o.y = Math.max(0, ...done.filter(p => over(p, o)).map(p => p.y + p.h + GAP));
+    done.push(o);
+  }
+  for (const o of done) {
+    // 对齐：自动高度的模块比旁边矮一点时，拉到和下面的模块（没有就和同一排最高的）齐平；要拉到原来的两倍以上就不拉，免得里面空一大块
+    if (!o.it.h && o.it !== pin) {
+      const below = Math.min(...done.filter(p => p.y >= o.y + o.h && over(p, o)).map(p => p.y - GAP));
+      const gap = (below < Infinity ? below : Math.max(...done.filter(p => p.y === o.y).map(p => p.y + p.h))) - o.y - o.h;
+      if (gap > 0 && gap <= Math.max(120, o.h)) o.sec.style.height = o.h + gap + 'px';
+    }
+    o.sec.style.left = (o.x - 1) * colWidth() + 'px'; o.sec.style.top = o.y + 'px';
+    geo.set(o.it, o);
+  }
+  grid.style.height = Math.max(0, ...done.map(o => o.y + o.h)) + 'px';
+  if (pin) layout[view] = [...done.map(o => o.it), ...layout[view].filter(it => it.off)]; // 排出来的先后就是保存的顺序
+}
+// 拖动时的点阵：点对齐到列（每三个点一列），指针下面鼓起一个包，包上有一圈圈往外走的波
+const dotsCv = document.getElementById('field'), fctx = dotsCv.getContext('2d');
+let fieldAt = null, fieldRaf = 0;
+function drawField(now) {
+  const dpr = devicePixelRatio || 1, W = innerWidth, H = innerHeight;
+  if (dotsCv.width !== Math.round(W * dpr) || dotsCv.height !== Math.round(H * dpr)) { dotsCv.width = Math.round(W * dpr); dotsCv.height = Math.round(H * dpr); }
+  fctx.setTransform(dpr, 0, 0, dpr, 0, 0); fctx.clearRect(0, 0, W, H);
+  fctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent');
+  const g = grid.getBoundingClientRect(), s = colWidth() / 3, x0 = g.left - 7, y0 = g.top - 7, [px, py] = fieldAt || [W / 2, H / 2], time = RM ? 0 : now / 1000;
+  for (let i = -Math.ceil(x0 / s), x; (x = x0 + i * s) < W + s; i++) for (let j = -Math.ceil(y0 / s), y; (y = y0 + j * s) < H + s; j++) {
+    const dx = x - px, dy = y - py, d = Math.hypot(dx, dy);
+    const z = Math.exp(-d * d / 60000) * (.78 + .22 * Math.cos(d * .04 - time * 3.2)); // 高度，0 到 1
+    fctx.globalAlpha = (i % 3 ? .2 : .42) + z * .58;
+    // 高的点往外挤、往上抬、变大：看起来像从平面上鼓起来
+    fctx.beginPath(); fctx.arc(x + dx * z * .16, y + dy * z * .16 - z * 12, 1.2 + z * 3.2, 0, 7); fctx.fill();
+  }
+  fieldRaf = !RM && document.body.classList.contains('arranging') ? requestAnimationFrame(drawField) : 0;
+}
+for (const type of ['pointerdown', 'pointermove']) addEventListener(type, e => { fieldAt = [e.clientX, e.clientY]; if (RM && document.body.classList.contains('arranging')) drawField(0); }, true);
+const arranging = on => {
+  document.body.classList.toggle('arranging', on);
+  if (on) { dockNear = false; dockHideSoon(0); if (RM) drawField(0); else if (!fieldRaf) fieldRaf = requestAnimationFrame(drawField); }
+};
+// 模块不能窄到把内容裁掉：横向有东西被裁（比如不换行的表格）就算装不下
+const clipped = body => [body, ...body.querySelectorAll('*')].some(e => e.clientWidth && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible');
 
+// 排版变了以后，让挪了位置的模块滑过去而不是跳过去
 function flip(change) {
   const items = [...grid.children].filter(c => !c.classList.contains('drag')), first = items.map(c => c.getBoundingClientRect());
   change();
   items.forEach((c, i) => {
     const l = c.getBoundingClientRect(), dx = first[i].left - l.left, dy = first[i].top - l.top;
-    if (!RM && (dx || dy)) { c._flip = true; c.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: 280, easing: EASE }).onfinish = () => c._flip = false; }
+    if (!RM && (dx || dy)) c.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: 280, easing: EASE });
   });
 }
+const relayout = (pin, key) => flip(() => arrange(pin, key));
 function bindDrag(sec, head) {
   head.addEventListener('pointerdown', e => {
     if (e.button) return;
-    const r = sec.getBoundingClientRect(), gx = e.clientX - r.left, gy = e.clientY - r.top;
+    const r = sec.getBoundingClientRect(), gx = e.clientX - r.left, gy = e.clientY - r.top, it = item(sec);
     let moved = false;
     try { head.setPointerCapture(e.pointerId); } catch {}
     const move = ev => {
       if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 5) return;
-      if (!moved) { moved = true; sec.classList.add('drag'); }
-      sec.style.transform = '';
-      let b = sec.getBoundingClientRect();
-      const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.mod');
-      if (under && under !== sec && !under._flip) { // 正在让位的模块先不参与换位
-        const u = under.getBoundingClientRect(), after = !!(sec.compareDocumentPosition(under) & Node.DOCUMENT_POSITION_FOLLOWING);
-        // 同一行看左右中线，不同行看上下中线，过了中线才换位，避免来回抖
-        const past = Math.abs(b.top - u.top) < u.height / 2 ? ev.clientX > u.left + u.width / 2 : ev.clientY > u.top + u.height / 2;
-        if (past === after) { flip(() => under[after ? 'after' : 'before'](sec)); b = sec.getBoundingClientRect(); }
-      }
-      sec.style.transform = `translate(${ev.clientX - b.left - gx}px,${ev.clientY - b.top - gy}px) scale(1.015)`;
+      if (!moved) { moved = true; sec.classList.add('drag'); arranging(true); }
+      const g = grid.getBoundingClientRect(), left = ev.clientX - gx - g.left, top = ev.clientY - gy - g.top;
+      // 左边缘吸附到最近的一列；上下看模块的中线，过了别的模块的中线才排到它后面
+      if (innerWidth > 760) it.x = clamp(Math.round(left / colWidth()) + 1, 1, 13 - it.w);
+      relayout(it, top + geo.get(it).h / 2);
+      const o = geo.get(it); // 模块本身待在排好的落点上，用 transform 让它跟着手走
+      sec.style.transform = `translate(${left - (o.x - 1) * colWidth()}px,${top - o.y}px) scale(1.015)`;
     };
     const up = () => {
       for (const t of ['pointermove', 'pointerup', 'pointercancel']) document.removeEventListener(t, t === 'pointermove' ? move : up);
       if (!moved) return;
+      arranging(false);
       sec.classList.replace('drag', 'settle'); sec.style.transform = '';
       setTimeout(() => sec.classList.remove('settle'), 300);
-      layout[view] = [...grid.children].map(c => item(c));
+      relayout(); // 松手后它自己也参与对齐
       store.save(layout);
     };
     // 监听挂在 document 上：模块拖动时自身不接收指针事件，挂在标题上会收不到松手
@@ -658,30 +768,47 @@ function bindDrag(sec, head) {
 function bindResize(sec, rz) {
   rz.addEventListener('pointerdown', e => {
     e.preventDefault(); try { rz.setPointerCapture(e.pointerId); } catch {}
-    const r = sec.getBoundingClientRect(), col = (grid.clientWidth + 14) / 12, it = item(sec);
+    const r = sec.getBoundingClientRect(), it = item(sec);
+    arranging(true);
     const move = ev => {
-      const w = clamp(Math.round((r.width + ev.clientX - e.clientX + 14) / col), 3, 12);
+      const w = clamp(Math.round((r.width + ev.clientX - e.clientX + GAP) / colWidth()), 3, 13 - it.x);
       const h = Math.abs(ev.clientY - e.clientY) > 8 ? Math.max(140, Math.round((r.height + ev.clientY - e.clientY) / 20) * 20) : it.h;
       if (w === it.w && h === it.h) return;
-      flip(() => { it.w = w; it.h = h; applySize(sec, it); });
+      const was = it.w; it.w = w; it.h = h;
+      flip(() => { // 改尺寸的模块留在原来的高度上，挡到的模块往下让
+        arrange(it, geo.get(it).y);
+        if (w < was && clipped(sec.querySelector('.mbody'))) { it.w = was; arrange(it, geo.get(it).y); } // 再窄内容就被裁掉了：卡住
+      });
     };
-    const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up); store.save(layout); };
+    const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up); arranging(false); relayout(); store.save(layout); };
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
   });
-  rz.addEventListener('dblclick', () => flip(() => { item(sec).h = null; applySize(sec, item(sec)); store.save(layout); }));
+  rz.addEventListener('dblclick', () => { item(sec).h = null; relayout(); store.save(layout); });
 }
 let detail = null; // 打开着详情的项目 id；null 时显示当前页的模块
 function mount() {
+  tip.style.opacity = 0; grid.style.height = '';
   if (detail) return void grid.replaceChildren(projectDetail(detail));
-  grid.replaceChildren(...layout[view].map((it, i) => {
+  const shown = layout[view].filter(it => !it.off);
+  if (!shown.length) return void grid.replaceChildren(el('p', { class: 'sub' }, t('add.emptyPage')));
+  grid.replaceChildren(...shown.map((it, i) => {
     const m = MODS[it.id];
-    const head = el('header', { class: 'mhead' }, el('span', { class: 'grip', 'aria-hidden': 'true' }, '⋮⋮'), el('span', {}, m.title));
+    const x = el('button', { class: 'x', title: t('mod.remove'), 'aria-label': t('mod.remove') }, '×');
+    x.addEventListener('pointerdown', e => e.stopPropagation()); // 别让标题把这次点击当成拖动的开头
+    x.onclick = () => { it.off = true; store.save(layout); flip(() => { sec.remove(); arrange(); }); if (!grid.children.length) mount(); };
+    const head = el('header', { class: 'mhead' }, el('span', { class: 'grip', 'aria-hidden': 'true' }, '⋮⋮'), el('span', {}, m.title), x);
     const rz = el('i', { class: 'rz', title: t('layout.resizeHint') });
     const sec = el('section', { class: 'mod card', 'data-id': it.id, style: `--i:${i}` }, head, el('div', { class: 'mbody' }, m.render()), rz);
-    applySize(sec, it); bindDrag(sec, head); bindResize(sec, rz);
+    bindDrag(sec, head); bindResize(sec, rz);
     return sec;
   }));
+  arrange();
 }
+// 模块里的内容变了（展开收起、保存后重画）或窗口变了宽度：重新排一遍。arrange 只改 style，不会自己触发自己
+let again = 0;
+const rearrange = smooth => { again ||= requestAnimationFrame(() => { again = 0; if (!document.body.classList.contains('arranging') && grid.querySelector(':scope > .mod')) smooth ? relayout() : arrange(); }); };
+new MutationObserver(() => rearrange(true)).observe(grid, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['open', 'hidden', 'class'] });
+addEventListener('resize', () => rearrange(false));
 
 // ---------- dock ----------
 const dock = document.getElementById('dock'), pill = document.getElementById('pill');
@@ -689,10 +816,15 @@ const dock = document.getElementById('dock'), pill = document.getElementById('pi
 let dockTimer = null, dockHold = false;
 const dockShow = () => { clearTimeout(dockTimer); dockTimer = null; dock.classList.remove('away'); };
 const dockHideSoon = (ms = 1200) => { clearTimeout(dockTimer); dockTimer = setTimeout(() => { dockTimer = null; if (!dockHold) dock.classList.add('away'); }, ms); };
+let dockNear = false;
 addEventListener('mousemove', e => {
-  if (e.clientY > innerHeight - 90) dockShow();
-  else if (!dockTimer && !dock.classList.contains('away')) dockHideSoon();
+  if (document.body.classList.contains('arranging')) return; // 拖模块时把底部让给网点
+  const near = e.clientY > innerHeight - 90;
+  if (near) { dockShow(); dockHideSoon(4000); } // 鼠标停在 dock 上不动，4 秒后也下潜；动一下又出来
+  else if (dockNear) dockHideSoon();
+  dockNear = near;
 });
+document.documentElement.addEventListener('mouseleave', () => { dockNear = false; dockHideSoon(); }); // 鼠标移出窗口
 function go(v, id = null) {
   view = v; detail = id; if (id !== asking) asking = null; history.replaceState(null, '', '#' + (id ? 'project/' + encodeURIComponent(id) : v));
   for (const b of dock.querySelectorAll('[data-view]')) {
@@ -706,7 +838,31 @@ const icon = d => el('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, el(
 for (const [v, label, d] of VIEWS) { const b = el('button', { 'data-view': v }, icon(d), label); b.onclick = () => go(v); dock.append(b); }
 const reset = el('button', { title: t('layout.resetHint') }, icon('M4 12a8 8 0 1 0 2.6-5.9M4 4v4h4'), t('layout.reset'));
 reset.onclick = () => { normalize(null); store.save(layout); mount(); };
-dock.append(el('div', { class: 'sep' }), reset);
+// 添加模块：列出这一页现在没有的所有模块（别的页的，和从这一页移除的）
+const adder = el('dialog', { id: 'adder', class: 'card', 'aria-labelledby': 'adder-title' });
+adder.addEventListener('click', e => { if (e.target === adder) adder.close(); }); // 点在弹窗外面的遮罩上
+document.body.append(adder);
+function openAdder() {
+  if (detail) go(view);
+  const rest = Object.values(MODS).filter(m => !layout[view].some(it => it.id === m.id && !it.off)).sort((a, b) => (b.view === view) - (a.view === view));
+  const close = el('button', { type: 'button' }, t('add.close')); close.onclick = () => adder.close();
+  adder.replaceChildren(
+    el('h3', { id: 'adder-title' }, t('add.title')), el('p', { class: 'sub' }, rest.length ? t('add.hint') : t('add.none')),
+    el('div', { class: 'picks' }, rest.map(m => {
+      const b = el('button', { type: 'button' }, m.title, el('span', { class: 'sub' }, VIEWS.find(v => v[0] === m.view)[1]));
+      b.onclick = () => {
+        layout[view] = [...layout[view].filter(it => it.id !== m.id), { id: m.id, w: m.w, h: null, x: 1, off: false }];
+        store.save(layout); adder.close(); mount();
+        grid.lastElementChild.scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'center' });
+      };
+      return b;
+    })),
+    el('div', { class: 'edit' }, close));
+  adder.showModal();
+}
+const add = el('button', { title: t('add.title') }, icon('M12 5v14M5 12h14'), t('add.button'));
+add.onclick = openAdder;
+dock.append(el('div', { class: 'sep' }), add, reset);
 
 // #project/<id> 是项目详情，算在“项目”页下；其余 hash 是页面名。点卡片和浏览器后退都走这里
 function route() {

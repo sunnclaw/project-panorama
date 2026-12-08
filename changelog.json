@@ -34,7 +34,7 @@
         "Charts for commits in the last 30 days, milestone progress, who does the to-dos and uncommitted files.",
         "Drag modules to rearrange them and drag their corner to resize; the layout is saved in the browser.",
         "Finds repos nested in subfolders and worktrees, and lists repos owned by others separately.",
-        "A daily briefing prompt for a scheduled Claude Code task."
+        "A daily briefing prompt for a scheduled agent task."
       ]
     }
   ],
@@ -73,7 +73,7 @@
         "图表：近 30 天提交、里程碑进度、待办分工、没提交的文件。",
         "拖模块标题换位置，拖右下角改尺寸，布局存在浏览器里。",
         "能找到子文件夹里的仓库和 worktree，别人的仓库单独列出。",
-        "附带一段给 Claude Code 定时任务用的每日简报提示词。"
+        "附带一段给 agent 定时任务用的每日简报提示词。"
       ]
     }
   ],
@@ -112,7 +112,7 @@
         "圖表：近 30 天提交、里程碑進度、待辦分工、沒提交的檔案。",
         "拖曳模組標題換位置，拖曳右下角改尺寸，版面存在瀏覽器裡。",
         "能找到子資料夾裡的儲存庫和 worktree，別人的儲存庫單獨列出。",
-        "附帶一段給 Claude Code 排程任務用的每日簡報提示詞。"
+        "附帶一段給 agent 排程任務用的每日簡報提示詞。"
       ]
     }
   ]

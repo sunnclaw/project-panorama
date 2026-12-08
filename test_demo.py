@@ -22,8 +22,8 @@ class DemoTest(unittest.TestCase):
         reasons = {r for item in self.state["needsReview"] for r in item["reasons"]}
         self.assertEqual(reasons, {"stalled", "noNextStep", "overLimit"})
 
-    def test_timeline_has_events_by_you_and_claude(self):
-        self.assertEqual({e["by"] for e in self.state["events"]}, {"you", "claude"})
+    def test_timeline_has_events_by_you_and_agent(self):
+        self.assertEqual({e["by"] for e in self.state["events"]}, {"you", "agent"})
         self.assertTrue(all(e["project"] in self.state["projects"] for e in self.state["events"]))
 
     def test_repo_groups_and_overview_have_content(self):
