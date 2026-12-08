@@ -21,7 +21,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = pathlib.Path(__file__).parent
-VERSION = "0.4.0"  # 语义化版本；发版时和 changelog.json 最上面那条一起改，再打 tag v<版本号>
+VERSION = "0.4.1"  # 语义化版本；发版时和 changelog.json 最上面那条一起改，再打 tag v<版本号>
 DAYS = 30
 DEPTH = 2  # roots 下面往里找几层仓库
 SKIP_DIRS = {"node_modules", "venv", "__pycache__"}

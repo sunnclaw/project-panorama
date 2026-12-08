@@ -1,6 +1,17 @@
 {
   "en": [
     {
+      "version": "0.4.1",
+      "changes": [
+        "The page opens at once. With serve.py running, it shows the repo numbers from the last scan right away, scans again in the background and swaps in the new numbers when they differ. Before, every open and every refresh waited for the scan. The first open after the server starts still waits for one scan.",
+        "Scanning repos is about a quarter faster.",
+        "An active project with nothing to do next now says why, on its card and on its page: no to-dos yet, or waiting on someone else.",
+        "Fixed: a to-do whose text contained <!--<script> left the whole page blank.",
+        "Fixed: after the automatic update check, the result did not show under \"Version and updates\" until the next refresh.",
+        "Fixed: a data file that is not a {...} object (a list or plain text, for example) is now reported with the file name and what is wrong."
+      ]
+    },
+    {
       "version": "0.4.0",
       "changes": [
         "Each project now has one ordered list of to-dos. The first open to-do that you or your agent can do is the project's next step, so there is no separate next step to keep in sync.",
@@ -75,6 +86,17 @@
   ],
   "zh-CN": [
     {
+      "version": "0.4.1",
+      "changes": [
+        "页面马上打开。运行 serve.py 时，页面先显示上次扫描的仓库数字，同时在后台重新扫描，数字有变化就悄悄换上。以前每次打开、每次刷新都要等扫描完。服务启动后的第一次打开仍然要等一次扫描。",
+        "扫描仓库快了大约四分之一。",
+        "进行中的项目没有下一步时，卡片和项目页上会说明原因：暂无待办，或者在等外部。",
+        "修复：待办的文字里有 <!--<script> 时，整个页面一片空白。",
+        "修复：自动检查更新后，结果要等下一次刷新才显示在“版本和更新”里。",
+        "修复：数据文件不是 {...} 对象（比如被改成了列表或一句话）时，现在会说明是哪个文件、哪里不对。"
+      ]
+    },
+    {
       "version": "0.4.0",
       "changes": [
         "每个项目现在只有一个有顺序的待办列表。排在最前面的、你或 agent 能办的那条没完成的待办就是下一步，不用再单独维护一个下一步。",
@@ -148,6 +170,17 @@
     }
   ],
   "zh-TW": [
+    {
+      "version": "0.4.1",
+      "changes": [
+        "頁面馬上打開。執行 serve.py 時，頁面先顯示上次掃描的儲存庫數字，同時在背景重新掃描，數字有變化就悄悄換上。以前每次打開、每次重新整理都要等掃描完。服務啟動後的第一次打開仍然要等一次掃描。",
+        "掃描儲存庫快了大約四分之一。",
+        "進行中的專案沒有下一步時，卡片和專案頁上會說明原因：暫無待辦，或者在等外部。",
+        "修復：待辦的文字裡有 <!--<script> 時，整個頁面一片空白。",
+        "修復：自動檢查更新後，結果要等下一次重新整理才顯示在「版本和更新」裡。",
+        "修復：資料檔不是 {...} 物件（例如被改成了清單或一句話）時，現在會說明是哪個檔案、哪裡不對。"
+      ]
+    },
     {
       "version": "0.4.0",
       "changes": [
