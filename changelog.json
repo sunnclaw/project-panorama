@@ -12,7 +12,8 @@
         "At a glance counts only active projects and shows the number of blockers. Unpushed commits and uncommitted files moved to the Repos page. The \"Who does the to-dos\" module is no longer on the Overview by default; add it back with Add module.",
         "Needs review now flags active projects with no open to-do, instead of projects with no next step.",
         "The data format changed. Your projects are converted the first time this version reads them: the old next step becomes the first to-do and each old blocker becomes a blocking to-do. Your original file is kept in the data folder as projects.backup-<date>.json.",
-        "The daily briefing prompt changed with the format, so give your agent the new one. The briefing now opens with your focus project's next step and what is waiting on you; the agent keeps to-dos in order but never reorders your projects."
+        "The daily briefing prompt changed with the format, so give your agent the new one. The briefing now opens with your focus project's next step and what is waiting on you; the agent keeps to-dos in order but never reorders your projects.",
+        "Marking a project done on the page sets off streamers from both sides and two little horns. It stays off when your system asks for reduced motion."
       ]
     },
     {
@@ -81,7 +82,8 @@
         "“一眼看全”只统计进行中的项目，并显示卡点数。没推送的提交和没提交的文件挪到了仓库页。“待办分工”默认不再出现在总览，可以用“添加模块”加回来。",
         "“需要回顾”现在提醒的是进行中但没有未完成待办的项目，不再是没有下一步的项目。",
         "数据格式变了。这个版本第一次读你的项目时会自动转换：原来的下一步变成排第一的待办，原来的每条卡点变成一条挡路的待办。原文件会留在数据文件夹里，名字是 projects.backup-<日期>.json。",
-        "每日简报的提示词随格式一起改了，请把新的提示词给你的 agent。简报开头先说焦点项目的下一步和卡在你手里的事；agent 会维护待办的顺序，但不会改项目的先后。"
+        "每日简报的提示词随格式一起改了，请把新的提示词给你的 agent。简报开头先说焦点项目的下一步和卡在你手里的事；agent 会维护待办的顺序，但不会改项目的先后。",
+        "在页面上把项目改成“完成”时，两侧会喷出彩色纸带，还有两个小喇叭探出来吹几声。系统要求减少动效时不会出现。"
       ]
     },
     {
@@ -150,7 +152,8 @@
         "「一眼看全」只統計進行中的專案，並顯示卡點數。沒推送的提交和沒提交的檔案移到了儲存庫頁。「待辦分工」預設不再出現在總覽，可以用「新增模組」加回來。",
         "「需要回顧」現在提醒的是進行中但沒有未完成待辦的專案，不再是沒有下一步的專案。",
         "資料格式變了。這個版本第一次讀你的專案時會自動轉換：原來的下一步變成排第一的待辦，原來的每筆卡點變成一筆擋路的待辦。原檔案會留在資料資料夾裡，名稱是 projects.backup-<日期>.json。",
-        "每日簡報的提示詞隨格式一起改了，請把新的提示詞交給你的 agent。簡報開頭先說焦點專案的下一步和卡在你手裡的事；agent 會維護待辦的順序，但不會改專案的先後。"
+        "每日簡報的提示詞隨格式一起改了，請把新的提示詞交給你的 agent。簡報開頭先說焦點專案的下一步和卡在你手裡的事；agent 會維護待辦的順序，但不會改專案的先後。",
+        "在頁面上把專案改成「完成」時，兩側會噴出彩色紙帶，還有兩個小喇叭探出來吹幾聲。系統要求減少動態效果時不會出現。"
       ]
     },
     {

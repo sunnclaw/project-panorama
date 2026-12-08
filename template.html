@@ -199,6 +199,14 @@ details.ver summary:focus-visible { outline: 2px solid var(--accent); outline-of
 details.ver summary .sub { font-weight: 400; margin-left: auto; }
 details.ver[open] ul { animation: rise .4s var(--ease) backwards; padding-bottom: 12px; }
 /* 拖动或改尺寸时：整页垫一层点阵，模块变成半透明露出它，指针周围的点鼓起来（见 drawField） */
+.party { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 60; pointer-events: none; }
+.horn { position: fixed; bottom: 20%; z-index: 61; font-size: 46px; pointer-events: none; animation: toot 1.7s var(--ease) both; }
+.horn[style*="--d:1"] { left: 10px; transform: scaleX(-1); } .horn[style*="--d:-1"] { right: 10px; } /* 喇叭口朝里 */
+@keyframes toot {
+  0% { translate: calc(var(--d) * -90px) 0; } 14% { translate: 0 0; scale: 1; }
+  22%, 34%, 46% { scale: 1.28; rotate: calc(var(--d) * -10deg); } 28%, 40%, 60% { scale: 1; rotate: 0deg; }
+  85% { translate: 0 0; opacity: 1; } 100% { translate: calc(var(--d) * -90px) 0; opacity: 0; }
+}
 #field { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; opacity: 0; transition: opacity .4s var(--ease); }
 body.arranging #field { opacity: 1; }
 body.arranging .mod:not(.drag) { background-color: color-mix(in srgb, var(--surface) 58%, transparent); }
@@ -341,6 +349,7 @@ async function act(action, path = '/api/action', redraw = mount) {
     const b = await r.json().catch(() => ({}));
     if (!r.ok || !b.state) return errorText(b.error) + (b.detail ? ` (${b.detail})` : '');
     load({ ...b.state, served: true });
+    if (action.type === 'statusChange' && action.status === 'done') celebrate();
     if (detail != null && !Object.hasOwn(P, detail)) location.hash = 'projects'; else redraw(); // 详情里的项目被 Claude 删掉了就回看板
     return null;
   } catch { return t('error.network'); }
@@ -390,6 +399,37 @@ function checkBtn(label, action, then) {
     if (err) { msg.textContent = err; b.disabled = false; } else then?.();
   };
   return [b, msg];
+}
+// 项目完结时庆祝一下：两侧喷出彩色纸带，两个小喇叭探出来吹三声。系统要求减少动效时什么都不做
+function celebrate() {
+  if (RM) return;
+  const cv = el('canvas', { class: 'party', 'aria-hidden': 'true' }), g = cv.getContext('2d'), W = cv.width = innerWidth, H = cv.height = innerHeight;
+  const css = getComputedStyle(document.documentElement), cols = ['--s1', '--s2', '--s3', '--s4', '--accent'].map(v => css.getPropertyValue(v).trim());
+  const bits = Array.from({ length: 150 }, (_, i) => {
+    const d = i % 2 ? -1 : 1, a = .2 + Math.random() * .9, sp = (9 + Math.random() * 13) * Math.min(1.4, Math.max(.7, W / 1100)); // 左边的往右上喷，右边的往左上喷
+    return { x: d > 0 ? -10 : W + 10, y: H * .78, vx: d * Math.sin(a) * sp, vy: -Math.cos(a) * sp * 1.25, w: 5 + Math.random() * 5, h: 12 + Math.random() * 16, r: Math.random() * 6.3, vr: (Math.random() - .5) * .3, f: Math.random() * 6.3, c: cols[i % cols.length] };
+  });
+  const horns = [1, -1].map(d => el('span', { class: 'horn', style: `--d:${d}`, 'aria-hidden': 'true' }, '📯'));
+  document.body.append(cv, ...horns);
+  horns.forEach(h => h.onanimationend = () => h.remove());
+  try { // 三声短促的小号，音量很轻；浏览器不让出声就算了
+    const ac = new AudioContext(), out = ac.createGain(); out.gain.value = .05; out.connect(ac.destination);
+    [523, 659, 784].forEach((hz, i) => { const o = ac.createOscillator(), e = ac.createGain(), at = ac.currentTime + .25 + i * .2;
+      o.type = 'sawtooth'; o.frequency.value = hz; e.gain.setValueAtTime(0, at); e.gain.linearRampToValueAtTime(1, at + .02); e.gain.linearRampToValueAtTime(0, at + (i === 2 ? .4 : .15));
+      o.connect(e).connect(out); o.start(at); o.stop(at + .45); });
+    setTimeout(() => ac.close(), 2000);
+  } catch {}
+  const t0 = performance.now();
+  (function frame(now) {
+    const age = (now - t0) / 1000;
+    if (age > 4) return cv.remove();
+    g.clearRect(0, 0, W, H); g.globalAlpha = Math.min(1, (4 - age) / .7);
+    for (const b of bits) {
+      b.vy += .3; b.vx *= .985; b.vy *= .985; b.x += b.vx; b.y += b.vy; b.r += b.vr; b.f += .22;
+      g.save(); g.translate(b.x, b.y); g.rotate(b.r); g.scale(1, Math.cos(b.f)); g.fillStyle = b.c; g.fillRect(-b.w / 2, -b.h / 2, b.w, b.h); g.restore();
+    }
+    requestAnimationFrame(frame);
+  })(t0);
 }
 // 改顺序、切换挡路：点了或拖完直接生效，不产生事件。失败时重画回原样再提示；
 // 成功后把键盘焦点放回同一条（或它上面的同一个按钮），不用鼠标也能连着调
@@ -1026,6 +1066,7 @@ if (D.served) fetch('/api/check-updates', { method: 'POST', headers: { 'Content-
   .then(r => r.json()).then(b => {
     if (!b.state || JSON.stringify(b.state.settings.lastUpdateCheck) === JSON.stringify(D.settings.lastUpdateCheck)) return;
     load({ ...b.state, served: true });
+    if (action.type === 'statusChange' && action.status === 'done') celebrate();
     redrawUpdates();
   }).catch(() => {}); // 连不上本地服务时其他操作会报错，这里不用再提示
 store.load().then(s => s || !window.claude ? s : new Promise(r => setTimeout(r, 1500)).then(() => store.load())).then(saved => { // artifact 的存储刚打开时可能还没连上，再试一次
