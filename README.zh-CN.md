@@ -23,6 +23,8 @@
 
 ## 先看演示
 
+直接打开[在线演示](https://dazaiosamu.me/project-panorama/)，或者自己生成：
+
 ```bash
 python3 collect.py --demo
 ```
@@ -85,6 +87,8 @@ python3 collect.py --data ~/Dropbox/panorama
 设置页显示当前安装的版本和完整的更新记录，不联网也能看。
 
 `serve.py` 运行时，每天最多自动检查一次新版本。一次检查就是向 GitHub 的接口发一个 HTTPS 请求，读取这个仓库的最新 Release，只取版本号、更新说明和 zip 下载链接，不发送任何关于你的电脑、项目或数据的信息（和任何网页请求一样，GitHub 能看到这次请求本身）。静态页面从不检查。你可以在设置里关掉自动检查，需要时点“立即检查”。
+
+在线演示（也只有在线演示）会为它在 [VibeFriends](https://vibefriends.com/products/cmxe1elti00ql01nmpcgzodp8) 上的作品页统计匿名访问：只有一个随机访客 ID 和一次浏览，不用 cookie；浏览器开了“请勿跟踪”或“全局隐私控制”时什么都不发。你自己运行的看板从不加载它。
 
 要不要更新由你决定：在代码文件夹里运行 `git pull`，或者下载 zip 替换代码文件夹。数据文件夹不受影响。
 

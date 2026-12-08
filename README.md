@@ -23,6 +23,8 @@ Zero dependencies: Python 3.9+ and git, one script, one HTML template. Open the 
 
 ## Try the demo
 
+Open the [online demo](https://dazaiosamu.me/project-panorama/), or build it yourself:
+
 ```bash
 python3 collect.py --demo
 ```
@@ -85,6 +87,8 @@ The data files are a contract that Claude can read and write directly. Set the p
 The Settings page shows the installed version and its changelog, which works offline.
 
 While `serve.py` runs, it checks for a new version at most once a day. A check is one HTTPS request to GitHub's API for the latest release of this repository; it only reads the version number, the release notes and the zip link. Nothing about your computer, projects or data is sent (GitHub sees the request itself, like any web request). The static page never checks. You can turn automatic checks off in Settings and use **Check now** instead.
+
+The online demo (and only the online demo) counts anonymous visits for its [VibeFriends](https://vibefriends.com/products/cmxe1elti00ql01nmpcgzodp8) page: a random visitor ID and a page view, no cookies, and nothing at all when your browser sends Do Not Track or Global Privacy Control. The dashboard you run yourself never loads it.
 
 Updating is up to you: run `git pull` in the code folder, or download the zip and replace the code folder. Your data folder is not touched.
 
