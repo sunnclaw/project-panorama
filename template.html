@@ -98,7 +98,13 @@ button.flag:focus-visible { outline: 2px solid var(--accent); outline-offset: 1p
 .sortable { cursor: grab; user-select: none; -webkit-user-select: none; } /* 按住是拖，不是选字 */
 .pcard.sortable .ptitle { -webkit-user-drag: none; }
 .sortable:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
-.moving { opacity: .55; border-radius: 8px; background: var(--accent-soft); }
+/* 拎起来的那一条：浮在最上面，略微放大、歪一点、带投影；位置由 translate 跟着指针走，transform 只管放大和歪 */
+.lifted { position: fixed !important; z-index: 7; margin: 0 !important; pointer-events: none; background: var(--surface); border-radius: 10px; box-shadow: var(--lift);
+  transform: scale(1.03) rotate(1.2deg); transition: transform .2s var(--ease), box-shadow .2s; }
+.todos li.lifted { transform: scale(1.015) rotate(.4deg); }
+.slot { list-style: none; border: 1.5px dashed color-mix(in srgb, var(--accent) 50%, var(--line)); background: var(--accent-soft); border-radius: 10px; opacity: .75; }
+body.lifting, body.lifting * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+@media (prefers-reduced-motion: reduce) { .lifted { transform: none; transition: none; } }
 .review li { padding: 4px 0; }
 .review a { color: var(--text); font-weight: 600; text-decoration: none; margin-right: 4px; }
 .review a:hover { color: var(--accent); }
@@ -472,6 +478,70 @@ async function change(action, key, ctl) {
   const row = ctl && [...grid.querySelectorAll('[data-key]')].find(e => e.dataset.key === key);
   if (row) (ctl === 'row' ? row : row.querySelector(`[data-ctl="${ctl}"]`))?.focus();
 }
+// 把一条待办或一张卡片真的拎起来：它浮在指针下面跟着走，原位留一个虚线占位框，别的条目滑开让位，松手后落进占位框。
+// boxAt(ev) 给出指针下面能放的容器（没有就留在上一个）；落定后调 done(容器, 排到哪一条之前的 key，null 是最后)
+// shortcut: 触屏上不能拖（整条可拖会挡住滚动），要支持时加长按
+function lift(item, e, boxAt, done) {
+  if (e.button || e.pointerType === 'touch' || e.target.closest('button, input, select')) return;
+  const home = item.parentNode, scope = item.closest('.board') || home;
+  let slot, box = home, from, last = e, quiet = 0, raf = 0;
+  const keyed = c => [...c.children].filter(k => k !== item && k.dataset.key != null);
+  const nextKey = () => { let n = slot.nextElementSibling; while (n && (n === item || n.dataset.key == null)) n = n.nextElementSibling; return n?.dataset.key ?? null; };
+  // 占位框换位置时，受影响的条目从原来的位置滑到新位置
+  const slide = change => {
+    const els = [...scope.querySelectorAll('[data-key], .slot')].filter(k => k !== item), was = els.map(k => k.getBoundingClientRect());
+    change();
+    if (!RM) els.forEach((k, n) => { const r = k.getBoundingClientRect(), dx = was[n].left - r.left, dy = was[n].top - r.top;
+      if (dx || dy) k.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: 260, easing: EASE }); });
+  };
+  const place = () => {
+    item.style.translate = `${last.clientX - e.clientX}px ${last.clientY - e.clientY}px`;
+    const to = boxAt(last) || box;
+    if (to !== box) { box.classList.remove('over'); box = to; }
+    box.classList.toggle('over', box !== home);
+    if (box.open === false || performance.now() < quiet) return; // 收起的列放不进占位框，只把整列标亮；别的条目还在滑的时候先不换位，免得来回跳
+    const after = keyed(box).find(k => last.clientY < k.getBoundingClientRect().top + k.offsetHeight / 2) || null;
+    if (slot.parentNode === box && (after?.dataset.key ?? null) === nextKey()) return;
+    slide(() => box.insertBefore(slot, after)); quiet = performance.now() + 140;
+  };
+  const tick = () => { // 拖到窗口上下边缘时页面跟着滚，长列表也能一口气拖到头
+    const edge = last.clientY < 70 ? -1 : last.clientY > innerHeight - 70 ? 1 : 0;
+    if (edge) scrollBy(0, edge * 14);
+    place(); raf = requestAnimationFrame(tick);
+  };
+  const drag = ev => {
+    last = ev;
+    if (slot || Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 5) return;
+    from = item.getBoundingClientRect(); getSelection().removeAllRanges();
+    slot = el(item.tagName.toLowerCase(), { class: 'slot', 'aria-hidden': 'true' });
+    Object.assign(slot.style, { height: from.height + 'px', margin: getComputedStyle(item).margin });
+    home.insertBefore(slot, item.nextSibling);
+    Object.assign(item.style, { left: from.left + 'px', top: from.top + 'px', width: from.width + 'px', height: from.height + 'px' });
+    item.classList.add('lifted'); document.body.classList.add('lifting');
+    raf = requestAnimationFrame(tick);
+  };
+  const drop = ev => {
+    for (const ty of ['pointermove', 'pointerup', 'pointercancel']) document.removeEventListener(ty, ty === 'pointermove' ? drag : drop);
+    if (!slot) return; // 没拖起来：就是一次普通的点击
+    cancelAnimationFrame(raf); box.classList.remove('over'); document.body.classList.remove('lifting');
+    const eat = c => { c.preventDefault(); c.stopPropagation(); }; // 拖完松手不算点击（卡片标题是链接）
+    document.addEventListener('click', eat, true); setTimeout(() => document.removeEventListener('click', eat, true));
+    const cancelled = ev.type === 'pointercancel';
+    if (cancelled) { box = home; home.insertBefore(slot, item.nextSibling); }
+    const before = nextKey(), open = box.open !== false, r = (open ? slot : box).getBoundingClientRect();
+    const land = () => {
+      if (open) slot.parentNode.insertBefore(item, slot);
+      slot.remove(); item.classList.remove('lifted'); item.style.cssText = '';
+      if (!cancelled) done(box, before);
+    };
+    // 落下：滑进占位框，稍微过头再回正；放进收起的列时缩进那一列
+    const fall = item.animate([{ translate: item.style.translate, transform: getComputedStyle(item).transform },
+      { translate: `${r.left - from.left}px ${r.top - from.top}px`, transform: open ? 'none' : 'scale(.4)', opacity: open ? 1 : 0 }],
+      { duration: RM ? 0 : 280, easing: 'cubic-bezier(.3,1.35,.5,1)' });
+    fall.onfinish = fall.oncancel = land;
+  };
+  for (const ty of ['pointermove', 'pointerup', 'pointercancel']) document.addEventListener(ty, ty === 'pointermove' ? drag : drop);
+}
 // 让一条可以排序：整条按住就能拖，键盘上选中这一条后按 Alt + ↑ / ↓。row 带 data-key，keys 是现在的顺序，i 是这一条的位置；
 // 定下来以后调 move(排到哪一条之前的 key，null 是排到最后, 'row')
 // shortcut: 触屏上不能拖（整条可拖会挡住滚动），要支持时加长按
@@ -482,30 +552,7 @@ function sortable(row, keys, i, move) {
     if (e.key === 'ArrowUp' && i > 0) { e.preventDefault(); move(keys[i - 1], 'row'); }
     if (e.key === 'ArrowDown' && i < keys.length - 1) { e.preventDefault(); move(keys[i + 2] ?? null, 'row'); }
   });
-  row.addEventListener('pointerdown', e => {
-    if (e.button || e.pointerType === 'touch' || e.target.closest('button, input, select')) return;
-    const list = row.parentNode, home = row.nextElementSibling;
-    let moved = false;
-    const drag = ev => {
-      if (!moved && Math.abs(ev.clientY - e.clientY) < 5) return;
-      moved = true; row.classList.add('moving'); getSelection().removeAllRanges();
-      // 指针过了别的条目的中线才换位；条目跟着换到落点上，松手才保存
-      const after = [...list.children].find(c => c !== row && c.dataset.key != null && ev.clientY < c.getBoundingClientRect().top + c.offsetHeight / 2) || null;
-      if (after !== row.nextElementSibling) list.insertBefore(row, after);
-    };
-    const drop = ev => {
-      for (const ty of ['pointermove', 'pointerup', 'pointercancel']) document.removeEventListener(ty, ty === 'pointermove' ? drag : drop);
-      row.classList.remove('moving');
-      if (ev.type === 'pointercancel') return list.insertBefore(row, home); // 拖到一半被系统取消：放回原处，不保存
-      if (!moved) return;
-      // 拖完松手不算点击（卡片标题是链接）
-      const eat = c => { c.preventDefault(); c.stopPropagation(); };
-      document.addEventListener('click', eat, true); setTimeout(() => document.removeEventListener('click', eat, true));
-      const before = row.nextElementSibling?.dataset.key ?? null;
-      if (before !== (keys[i + 1] ?? null)) move(before);
-    };
-    for (const ty of ['pointermove', 'pointerup', 'pointercancel']) document.addEventListener(ty, ty === 'pointermove' ? drag : drop);
-  });
+  row.addEventListener('pointerdown', e => lift(row, e, () => row.parentNode, (list, before) => { if (before !== (keys[i + 1] ?? null)) move(before); }));
   return row;
 }
 const checkItem = (id, type, text) => D.served ? checkBtn(t('edit.check', { name: text }), { type, project: id, text }) : null;
@@ -679,33 +726,13 @@ function boardCard(card, id, order) {
     if (e.key === 'ArrowDown' && i < keys.length - 1) { e.preventDefault(); reorder(keys[i + 2] ?? null); }
   });
   card.addEventListener('pointerdown', e => {
-    if (e.button || e.pointerType === 'touch' || e.target.closest('button, input, select')) return; // shortcut: 触屏上不能拖，同 sortable
-    const board = card.closest('.board'), homeCol = card.parentNode, home = card.nextElementSibling;
-    let moved = false, col = homeCol;
-    const drag = ev => {
-      if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 5) return;
-      moved = true; card.classList.add('moving'); getSelection().removeAllRanges();
-      const under = [...board.children].find(c => { const r = c.getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX <= r.right; }) || col;
-      col.classList.remove('over'); col = under; col.classList.toggle('over', col !== homeCol);
-      // 收起的列（完成、放弃）放不进卡片，只把整列标亮；展开的列里卡片跟着落点走
-      if (!col.open) { if (card.parentNode !== homeCol) homeCol.insertBefore(card, home); return; }
-      const after = [...col.children].find(k => k !== card && k.dataset.key != null && ev.clientY < k.getBoundingClientRect().top + k.offsetHeight / 2) || null;
-      if (card.parentNode !== col || after !== card.nextElementSibling) col.insertBefore(card, after);
-    };
-    const drop = ev => {
-      for (const ty of ['pointermove', 'pointerup', 'pointercancel']) document.removeEventListener(ty, ty === 'pointermove' ? drag : drop);
-      card.classList.remove('moving'); col.classList.remove('over');
-      const back = () => homeCol.insertBefore(card, home);
-      if (ev.type === 'pointercancel') return back(); // 拖到一半被系统取消：放回原处，不保存
-      if (!moved) return;
-      const eat = c => { c.preventDefault(); c.stopPropagation(); }; // 拖完松手不算点击（卡片标题是链接）
-      document.addEventListener('click', eat, true); setTimeout(() => document.removeEventListener('click', eat, true));
-      const to = col.dataset.status, before = card.parentNode === col ? card.nextElementSibling?.dataset.key ?? null : null;
-      if (to !== P[id].status) return setStatus(to, before);
+    const board = card.closest('.board');
+    lift(card, e, ev => [...board.children].find(c => { const r = c.getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX <= r.right; }), (col, before) => {
+      const to = col.dataset.status;
+      if (to !== P[id].status) return setStatus(to, col.open ? before : null);
       if (order && before !== (order[0][order[1] + 1] ?? null)) return reorder(before);
-      back(); // 别的列里没有先后，放回原处
-    };
-    for (const ty of ['pointermove', 'pointerup', 'pointercancel']) document.addEventListener(ty, ty === 'pointermove' ? drag : drop);
+      mount(); // 别的列里没有先后，画回原样
+    });
   });
   return card;
 }
