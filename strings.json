@@ -143,7 +143,19 @@
     "updates.readonly": "Checking for updates needs the local server: run python3 serve.py",
     "updates.privacy": "A check only reads the latest version number and its notes from GitHub. Nothing about this computer is sent.",
     "changelog.title": "Changelog",
-    "changelog.current": " (installed)"
+    "changelog.current": " (installed)",
+    "changelog.count": "{n} changes",
+    "tour.welcome.title": "Welcome to Project Panorama",
+    "tour.welcome.body": "All your projects on one board: where each one stands, what's blocking it and what to do next. Four quick steps to get around.",
+    "tour.modules.title": "Arrange it your way",
+    "tour.modules.body": "Every block is a module. Drag its title to move it, drag the bottom-right corner to resize it. Your layout is remembered.",
+    "tour.dock.title": "Switch pages from the dock",
+    "tour.dock.body": "Overview, projects, repos and settings live here. The dock slides away when you don't need it; move the mouse to the bottom edge to bring it back.",
+    "tour.settings.title": "Start in Settings",
+    "tour.settings.body": "Tell it which folders to scan, pick a language and name your board. That's all it needs.",
+    "tour.skip": "Skip",
+    "tour.next": "Next",
+    "tour.done": "Get started"
   },
   "zh-CN": {
     "language.name": "简体中文",
@@ -289,7 +301,19 @@
     "updates.readonly": "检查更新需要本地服务：请运行 python3 serve.py",
     "updates.privacy": "检查时只从 GitHub 读取最新的版本号和说明，不发送任何本机信息。",
     "changelog.title": "更新记录",
-    "changelog.current": "（当前版本）"
+    "changelog.current": "（当前版本）",
+    "changelog.count": "{n} 项改动",
+    "tour.welcome.title": "欢迎来到项目全景",
+    "tour.welcome.body": "把你所有的项目放在一块看板上：各自到哪一步、卡在哪里、下一步做什么。四步带你认识它。",
+    "tour.modules.title": "按你的习惯摆放",
+    "tour.modules.body": "每一块都是一个模块。拖标题换位置，拖右下角改尺寸，摆好的布局会记住。",
+    "tour.dock.title": "用底部的 dock 换页",
+    "tour.dock.body": "总览、项目、仓库和设置都在这里。不用的时候它会自己沉下去，把鼠标移到屏幕底边就会浮出来。",
+    "tour.settings.title": "先去设置看看",
+    "tour.settings.body": "告诉它要扫描哪些文件夹，选好语言，给看板起个名字，就可以开始用了。",
+    "tour.skip": "跳过",
+    "tour.next": "下一步",
+    "tour.done": "开始使用"
   },
   "zh-TW": {
     "language.name": "繁體中文",
@@ -435,6 +459,18 @@
     "updates.readonly": "檢查更新需要本機服務：請執行 python3 serve.py",
     "updates.privacy": "檢查時只從 GitHub 讀取最新的版本號和說明，不傳送任何本機資訊。",
     "changelog.title": "更新紀錄",
-    "changelog.current": "（目前版本）"
+    "changelog.current": "（目前版本）",
+    "changelog.count": "{n} 項變更",
+    "tour.welcome.title": "歡迎來到專案全景",
+    "tour.welcome.body": "把你所有的專案放在一塊看板上：各自到哪一步、卡在哪裡、下一步做什麼。四步帶你認識它。",
+    "tour.modules.title": "照你的習慣擺放",
+    "tour.modules.body": "每一塊都是一個模組。拖曳標題換位置，拖曳右下角調整大小，排好的版面會記住。",
+    "tour.dock.title": "用底部的 dock 換頁",
+    "tour.dock.body": "總覽、專案、儲存庫和設定都在這裡。不用的時候它會自己沉下去，把滑鼠移到螢幕底邊就會浮出來。",
+    "tour.settings.title": "先去設定看看",
+    "tour.settings.body": "告訴它要掃描哪些資料夾，選好語言，幫看板取個名字，就可以開始用了。",
+    "tour.skip": "略過",
+    "tour.next": "下一步",
+    "tour.done": "開始使用"
   }
 }
