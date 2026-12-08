@@ -184,7 +184,9 @@
     "edit.blocking": "Blocking: {name}",
     "error.badWho": "Choose who does it.",
     "error.duplicateTodo": "This project already has an open to-do with that text.",
-    "error.nextStepRemoved": "The separate next step is gone: a project's next step is now its first to-do. Add or reorder to-dos instead."
+    "error.nextStepRemoved": "The separate next step is gone: a project's next step is now its first to-do. Add or reorder to-dos instead.",
+    "idle.none": "No to-dos yet. Move this project forward, or ask your agent to work out what comes next.",
+    "idle.external": "Waiting on someone else. Nothing here for you or your agent to do right now."
   },
   "zh-CN": {
     "language.name": "简体中文",
@@ -371,7 +373,9 @@
     "edit.blocking": "挡路：{name}",
     "error.badWho": "请选择由谁办。",
     "error.duplicateTodo": "这个项目里已经有一条文字相同的待办。",
-    "error.nextStepRemoved": "单独的下一步已经取消：项目的下一步现在就是排第一的待办。请改为新增待办或调整待办的顺序。"
+    "error.nextStepRemoved": "单独的下一步已经取消：项目的下一步现在就是排第一的待办。请改为新增待办或调整待办的顺序。",
+    "idle.none": "暂无待办。推进一下这个项目，或者让 agent 梳理出接下来要做的事。",
+    "idle.external": "在等外部。现在没有你或 agent 能办的事。"
   },
   "zh-TW": {
     "language.name": "繁體中文",
@@ -558,6 +562,8 @@
     "edit.blocking": "擋路：{name}",
     "error.badWho": "請選擇由誰辦。",
     "error.duplicateTodo": "這個專案裡已經有一筆文字相同的待辦。",
-    "error.nextStepRemoved": "單獨的下一步已經取消：專案的下一步現在就是排第一的待辦。請改為新增待辦或調整待辦的順序。"
+    "error.nextStepRemoved": "單獨的下一步已經取消：專案的下一步現在就是排第一的待辦。請改為新增待辦或調整待辦的順序。",
+    "idle.none": "暫無待辦。推進一下這個專案，或者讓 agent 梳理出接下來要做的事。",
+    "idle.external": "在等外部。現在沒有你或 agent 能辦的事。"
   }
 }
