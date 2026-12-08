@@ -31,9 +31,14 @@
   }
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; }
+/* 全站一套字：正文 14px，次要文字 13px，小标签 12px；粗细只用 400 / 500 / 600。控件默认不继承字体，这里统一继承 */
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.65 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
+html:lang(zh-TW) body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Microsoft JhengHei", "Segoe UI", sans-serif; }
+button, input, select, textarea { font: inherit; color: inherit; }
+b, strong, h1, h2, h3 { font-weight: 600; }
 main { max-width: 1200px; margin: 0 auto; padding: 36px 24px 130px; }
-h1 { font-size: 26px; margin: 0; letter-spacing: .5px; }
+h1 { font-size: 24px; margin: 0; }
 h4 { font-size: 13px; margin: 18px 0 6px; color: var(--text-2); font-weight: 600; }
 .sub { color: var(--text-2); font-size: 13px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
@@ -71,7 +76,7 @@ svg text { fill: var(--text-2); font-size: 11px; }
 @keyframes growY { from { transform: scaleY(0); } }
 @keyframes growX { from { transform: scaleX(0); } }
 .ring { width: 84px; flex: none; }
-.ring text { fill: var(--text); font-size: 15px; font-weight: 700; }
+.ring text { fill: var(--text); font-size: 15px; font-weight: 600; }
 .tag { display: inline-block; font-size: 12px; padding: 1px 10px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); margin-top: 4px; }
 .tag.paused { background: var(--line); color: var(--text-2); }
 /* 停滞、超出上限、没有待办的标记，看板卡片和“需要回顾”共用 */
@@ -84,7 +89,10 @@ svg text { fill: var(--text-2); font-size: 11px; }
 .review, .todos { list-style: none; padding: 0; }
 /* 挡路开关：服务打开时“挡路”标记是个按钮，没按下的是灰的 */
 button.flag { font: inherit; font-size: 12px; border: 0; cursor: pointer; }
-button.flag[aria-pressed=false] { background: var(--line); color: var(--text-2); }
+/* 没按下时只是一个淡淡的虚线框，免得看成“这条挡路”；列表里平时藏起来，指到这一条才出现 */
+button.flag[aria-pressed=false] { background: none; color: var(--text-2); box-shadow: inset 0 0 0 1px var(--line); }
+.todos li button.flag[aria-pressed=false] { opacity: 0; transition: opacity .15s; }
+.todos li:hover button.flag, .todos li:focus-within button.flag { opacity: 1; }
 button.flag:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* 排序：整条按住就能拖，键盘上按 Alt + ↑ / ↓ */
 .sortable { cursor: grab; }
@@ -96,13 +104,13 @@ button.flag:focus-visible { outline: 2px solid var(--accent); outline-offset: 1p
 .pcard.warn { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }
 .kpi b.warn { color: var(--warn); }
 .edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 12px; }
-.edit select, .edit input, .edit button { font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
+.edit select, .edit input, .edit button { color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
 .edit input { flex: 1; min-width: 8em; }
 .edit input[type=checkbox] { flex: none; min-width: 0; }
 /* 设置页：短标题在上，解释收进问号里。四个短的一行，两个长的一行，保存按钮单独靠右 */
-.edit textarea { font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; resize: vertical; }
+.edit textarea { color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; resize: vertical; }
 fieldset.edit { border: 0; padding: 0; margin: 0; }
-.field { flex: 1 1 180px; align-self: start; display: grid; gap: 6px; font-size: 13px; }
+.field { flex: 1 1 180px; align-self: start; display: grid; gap: 6px; }
 .field.wide { flex: 2 1 380px; }
 .field input, .field select, .field textarea { width: 100%; padding: 7px 10px; }
 .lab { display: inline-flex; align-items: center; gap: 6px; }
@@ -125,14 +133,14 @@ fieldset.edit { border: 0; padding: 0; margin: 0; }
 .check:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 ul { margin: 0; padding-left: 18px; }
 li { margin: 3px 0; }
-.rows { display: grid; grid-template-columns: max-content 1fr max-content; gap: 10px 12px; align-items: center; font-size: 13px; }
+.rows { display: grid; grid-template-columns: max-content 1fr max-content; gap: 10px 12px; align-items: center; }
 .rows .bar { height: 12px; border-radius: 0 4px 4px 0; background: var(--s1); min-width: 2px; }
 .rows .stack { display: flex; gap: 2px; height: 12px; }
 .rows .stack i { border-radius: 3px; }
 .rows .sub { text-align: right; }
 .prog { display: flex; gap: 16px; align-items: center; padding: 6px 0; }
 .prog .ring { width: 64px; }
-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 th { color: var(--text-2); font-weight: 600; }
 th, td:not(:first-child) { white-space: nowrap; }
@@ -145,7 +153,7 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .col:not([open]) { flex: none; min-width: 0; }
 .col summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 2px 4px; white-space: nowrap; }
 .col summary .n { color: var(--text-2); font-weight: 400; margin-left: 6px; font-variant-numeric: tabular-nums; }
-.pcard { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 8px; font-size: 13px; transition: border-color .2s, box-shadow .2s; }
+.pcard { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 8px; transition: border-color .2s, box-shadow .2s; }
 .pcard:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow: var(--shadow); }
 .ptitle { display: block; font-weight: 600; font-size: 14px; color: var(--text); text-decoration: none; }
 /* 整张卡片都能点开详情；以后放进卡片的控件要 position: relative 才点得到 */
@@ -153,7 +161,26 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .ptitle:focus-visible { outline: none; }
 .ptitle:focus-visible::after { outline: 2px solid var(--accent); }
 .detail { grid-column: 1 / -1; padding: 20px 24px; box-shadow: var(--shadow); }
-.detail h2 { margin: 6px 0 2px; font-size: 22px; }
+.detail h2 { margin: 0; font-size: 22px; }
+/* 详情页：标题和状态一行，四个数字一行，下面左边是要做的事，右边是发生过的事；每个输入框紧挨着它要加进去的列表 */
+.dhead { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px 24px; margin-top: 8px; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 11px; background: var(--bg); }
+.seg button { border: 0; background: none; padding: 4px 13px; border-radius: 8px; color: var(--text-2); cursor: pointer; transition: background .2s, color .2s; }
+.seg button:hover { color: var(--text); }
+.seg button[aria-pressed=true] { background: var(--surface); color: var(--accent); font-weight: 500; box-shadow: var(--shadow); cursor: default; }
+.seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.stats { display: flex; flex-wrap: wrap; gap: 10px 40px; margin: 18px 0 2px; padding: 12px 0; border-block: 1px solid var(--line); }
+.stats span { display: grid; font-size: 12px; color: var(--text-2); }
+.stats b { font-size: 18px; line-height: 1.4; color: var(--text); font-variant-numeric: tabular-nums; }
+.dcols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0 44px; }
+@media (max-width: 860px) { .dcols { grid-template-columns: 1fr; } }
+.todos li { display: flex; align-items: flex-start; gap: 6px; padding: 4px 8px; margin: 0 -8px; border-radius: 8px; transition: background .15s; } /* 文字自己折行，按钮和标签不被挤到下一行 */
+.todos li > * { flex: none; margin: 2px 0 0; }
+.todos li > .check { margin-top: 1px; }
+.todos li.sortable:hover { background: var(--bg); }
+.edit button.flag { padding: 3px 12px; border-radius: 99px; border-color: transparent; margin: 0; }
+.col.over { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }
+.board + .sub { margin-top: 10px; }
 .detail a { color: var(--accent); text-decoration: none; }
 .detail li.done { color: var(--text-2); }
 ol.timeline { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--line); }
@@ -378,13 +405,18 @@ function statusRisk(id, to) {
   if (to === 'done' && ms + td) return t('confirm.unfinished', { title: p.title, milestones: fmt(ms), todos: fmt(td) });
   return null;
 }
-function statusForm(id, p) {
-  const sel = el('select', { 'aria-label': t('edit.status') }, Object.entries(STATUS).map(([s, label]) => el('option', s === p.status ? { value: s, selected: '' } : { value: s }, label)));
-  const reason = el('input', { type: 'text', placeholder: t('edit.reason'), 'aria-label': t('edit.reason') });
-  return editForm([sel, reason], t('edit.save'), () => {
-    const risk = statusRisk(id, sel.value);
-    return risk && !confirm(risk) ? null : { type: 'statusChange', project: id, status: sel.value, reason: reason.value };
-  });
+// 改状态：五个状态排成一排，点哪个就改成哪个，不用再选了再按按钮
+function statusSeg(id, p) {
+  return el('div', { class: 'seg', role: 'group', 'aria-label': t('edit.status') }, Object.entries(STATUS).map(([st, label]) => {
+    const b = el('button', { type: 'button', 'aria-pressed': String(st === p.status) }, label);
+    b.onclick = async () => {
+      const risk = statusRisk(id, st);
+      if (st === p.status || risk && !confirm(risk)) return;
+      const err = await act({ type: 'statusChange', project: id, status: st, reason: '' });
+      if (err) alert(err);
+    };
+    return b;
+  }));
 }
 function decisionForm(id) {
   const input = el('input', { type: 'text', placeholder: t('edit.decision'), 'aria-label': t('edit.decision') });
@@ -600,9 +632,11 @@ function blockingCtl(id, td) {
 function todoForm(id) {
   const input = el('input', { type: 'text', 'data-ctl': 'todo', placeholder: t('edit.todo'), 'aria-label': t('edit.todo') });
   const who = el('select', { 'aria-label': t('edit.who') }, ['you', 'agent', 'external'].map(w => el('option', { value: w }, BY[w])));
-  const box = el('input', { type: 'checkbox' });
-  return editForm([input, who, lab(t('flag.blocking'), t('edit.blockingHint'), 'label', box)], t('edit.addTodo'),
-    () => ({ type: 'todoAdd', project: id, text: input.value, who: who.value, blocking: box.checked }), () => grid.querySelector('[data-ctl="todo"]')?.focus());
+  const blk = el('button', { type: 'button', class: 'flag', 'aria-pressed': 'false' }, t('flag.blocking')), on = () => blk.getAttribute('aria-pressed') === 'true';
+  blk.onclick = () => blk.setAttribute('aria-pressed', String(!on()));
+  hover(blk, t('edit.blockingHint'));
+  return editForm([input, who, blk], t('edit.addTodo'),
+    () => ({ type: 'todoAdd', project: id, text: input.value, who: who.value, blocking: on() }), () => grid.querySelector('[data-ctl="todo"]')?.focus());
 }
 
 // 一张项目卡片，看板上只用这一个函数画卡片，编辑控件也挂在这里（勾掉按钮是 position: relative，整张卡片照样能点开详情）
@@ -617,42 +651,95 @@ function projectCard(id, order) {
     next ? el('div', {}, checkItem(id, 'todoDone', next.text), el('span', { class: 'sub' }, t('nextStep') + ' '), next.text) : null,
     stage ? el('div', { class: 'sub' }, checkItem(id, 'milestoneDone', stage), t('milestone.next', { name: stage })) : null,
     last ? el('div', { class: 'sub' }, `${fmtDate(last.at || '')} · ${EVENT[last.type] || last.type} · ${eventText(last)}`) : null);
-  return D.served && order?.[0].length > 1 ? sortable(card, ...order, (before, ctl) => {
-    const rest = order[0].filter(x => x !== id), at = before == null ? rest.length : rest.indexOf(before);
-    change({ type: 'projectOrder', order: [...rest.slice(0, at), id, ...rest.slice(at)] }, id, ctl);
-  }) : card;
+  return D.served ? boardCard(card, id, order) : card;
+}
+// 看板上的卡片：整张按住拖。在“进行中”里上下拖是排先后（排第一的是焦点），拖到别的列是改状态；
+// 键盘上选中卡片后 Alt + ↑ / ↓ 排先后，Alt + ← / → 换到旁边一列
+function boardCard(card, id, order) {
+  const cols = Object.keys(STATUS), refocus = () => [...grid.querySelectorAll('[data-key]')].find(e => e.dataset.key === id)?.focus();
+  const reorder = before => {
+    const rest = D.activeOrder.filter(x => x !== id), at = rest.includes(before) ? rest.indexOf(before) : rest.length;
+    return change({ type: 'projectOrder', order: [...rest.slice(0, at), id, ...rest.slice(at)] }, id, 'row');
+  };
+  const setStatus = async (to, before) => {
+    const risk = statusRisk(id, to);
+    if (risk && !confirm(risk)) return mount();
+    const err = await act({ type: 'statusChange', project: id, status: to, reason: '' });
+    if (err) { mount(); return alert(err); }
+    if (to === 'active' && before != null) await reorder(before); else refocus(); // 改成进行中的默认排最后，拖到了中间就再排一次
+  };
+  card.classList.add('sortable'); card.tabIndex = 0; card.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight');
+  card.addEventListener('keydown', e => {
+    if (!e.altKey || e.target !== card) return;
+    const side = { ArrowLeft: -1, ArrowRight: 1 }[e.key], to = cols[cols.indexOf(P[id].status) + side], [keys, i] = order || [[], 0];
+    if (to) { e.preventDefault(); setStatus(to); }
+    if (e.key === 'ArrowUp' && i > 0) { e.preventDefault(); reorder(keys[i - 1]); }
+    if (e.key === 'ArrowDown' && i < keys.length - 1) { e.preventDefault(); reorder(keys[i + 2] ?? null); }
+  });
+  card.addEventListener('pointerdown', e => {
+    if (e.button || e.pointerType === 'touch' || e.target.closest('button, input, select')) return; // shortcut: 触屏上不能拖，同 sortable
+    const board = card.closest('.board'), homeCol = card.parentNode, home = card.nextElementSibling;
+    let moved = false, col = homeCol;
+    const drag = ev => {
+      if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 5) return;
+      moved = true; card.classList.add('moving'); getSelection().removeAllRanges();
+      const under = [...board.children].find(c => { const r = c.getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX <= r.right; }) || col;
+      col.classList.remove('over'); col = under; col.classList.toggle('over', col !== homeCol);
+      // 收起的列（完成、放弃）放不进卡片，只把整列标亮；展开的列里卡片跟着落点走
+      if (!col.open) { if (card.parentNode !== homeCol) homeCol.insertBefore(card, home); return; }
+      const after = [...col.children].find(k => k !== card && k.dataset.key != null && ev.clientY < k.getBoundingClientRect().top + k.offsetHeight / 2) || null;
+      if (card.parentNode !== col || after !== card.nextElementSibling) col.insertBefore(card, after);
+    };
+    const drop = ev => {
+      for (const ty of ['pointermove', 'pointerup', 'pointercancel']) document.removeEventListener(ty, ty === 'pointermove' ? drag : drop);
+      card.classList.remove('moving'); col.classList.remove('over');
+      const back = () => homeCol.insertBefore(card, home);
+      if (ev.type === 'pointercancel') return back(); // 拖到一半被系统取消：放回原处，不保存
+      if (!moved) return;
+      const eat = c => { c.preventDefault(); c.stopPropagation(); }; // 拖完松手不算点击（卡片标题是链接）
+      document.addEventListener('click', eat, true); setTimeout(() => document.removeEventListener('click', eat, true));
+      const to = col.dataset.status, before = card.parentNode === col ? card.nextElementSibling?.dataset.key ?? null : null;
+      if (to !== P[id].status) return setStatus(to, before);
+      if (order && before !== (order[0][order[1] + 1] ?? null)) return reorder(before);
+      back(); // 别的列里没有先后，放回原处
+    };
+    for (const ty of ['pointermove', 'pointerup', 'pointercancel']) document.addEventListener(ty, ty === 'pointermove' ? drag : drop);
+  });
+  return card;
 }
 
-mod('board', 'projects', t('board.title'), 12, () => el('div', { class: 'board' }, Object.keys(STATUS).map(s => {
+mod('board', 'projects', t('board.title'), 12, () => [el('div', { class: 'board' }, Object.keys(STATUS).map(s => {
   const ids = s === 'active' ? D.activeOrder : Object.keys(P).filter(id => P[id].status === s); // 进行中一列按项目的先后排
-  return el('details', { class: 'col', ...(s === 'done' || s === 'dropped' ? {} : { open: '' }) },
+  return el('details', { class: 'col', 'data-status': s, ...(s === 'done' || s === 'dropped' ? {} : { open: '' }) },
     el('summary', {}, STATUS[s], el('span', { class: 'n' }, fmt(ids.length))), ids.map((id, i) => projectCard(id, s === 'active' ? [ids, i] : null)));
-})));
+})), D.served ? el('div', { class: 'sub' }, t('board.dragHint')) : null]);
 
 function projectDetail(id) {
   const p = P[id], r = D.projectStats[id], ns = D.derived[id].nextStep, events = EVENTS[id] || [];
   const next = ns && p.todos.find(td => td.text === ns.text && td.who === ns.who); // 下一步由 collect.py 定，这里只是在列表里找到它
+  const stat = (label, value) => el('span', {}, label, el('b', {}, value));
   return el('section', { class: 'card detail' },
     el('a', { href: '#projects' }, '← ' + t('detail.back')),
-    el('h2', {}, p.title),
-    p.tagline ? el('div', { class: 'sub' }, p.tagline) : null,
-    el('span', { class: 'tag' + (p.status === 'active' ? '' : ' paused') }, STATUS[p.status]),
-    el('div', { class: 'stats', style: 'margin-top:14px' },
+    el('div', { class: 'dhead' },
+      el('div', {}, el('h2', {}, p.title), p.tagline ? el('div', { class: 'sub' }, p.tagline) : null),
+      D.served ? statusSeg(id, p) : el('span', { class: 'tag' + (p.status === 'active' ? '' : ' paused') }, STATUS[p.status])),
+    el('div', { class: 'stats' },
       // 没关联仓库的项目只有最后活动（来自普通文件夹），其余数字为空
-      el('span', {}, t('stat.lastActivity') + ' ', el('b', {}, r.last ? ago(r.last) : '—')),
-      el('span', {}, t('stat.commits') + ' ', el('b', {}, r.daily ? fmt(sum(r.daily)) : '—')),
-      el('span', {}, t('stat.unpushed') + ' ', el('b', {}, r.ahead != null ? fmt(r.ahead) : r.repos.length ? t('noRemote') : '—')),
-      el('span', {}, t('stat.dirty') + ' ', el('b', {}, r.dirty == null ? '—' : fmt(r.dirty)))),
-    D.served ? [statusForm(id, p), decisionForm(id)] : null,
-    p.milestones.length ? [el('h4', {}, t('milestones')), el('ul', {}, p.milestones.map(m => el('li', { class: m.done ? 'done' : '' },
-      m.done ? null : checkItem(id, 'milestoneDone', m.name), t(m.done ? 'milestone.done' : 'milestone.open', { name: m.name }))))] : null,
-    D.served || p.todos.length ? [el('h4', {}, t('todos.title', { n: fmt(p.todos.length) })), todoList(id, p.todos, next), D.served ? todoForm(id) : null] : null,
-    el('h4', {}, t('timeline')),
-    events.length ? el('ol', { class: 'timeline' }, events.map(e => el('li', {},
-      el('time', { datetime: e.at || '' }, fmtDate(e.at || '', { dateStyle: 'medium', timeStyle: 'short' })),
-      byTag(e.by), el('b', {}, EVENT[e.type] || e.type), ' ', eventText(e),
-      e.reason ? el('div', { class: 'sub' }, t('event.reason', { reason: e.reason })) : null)))
-    : el('div', { class: 'sub' }, t('timeline.empty')));
+      stat(t('stat.lastActivity'), r.last ? ago(r.last) : '—'), stat(t('stat.commits'), r.daily ? fmt(sum(r.daily)) : '—'),
+      stat(t('stat.unpushed'), r.ahead != null ? fmt(r.ahead) : r.repos.length ? t('noRemote') : '—'), stat(t('stat.dirty'), r.dirty == null ? '—' : fmt(r.dirty))),
+    el('div', { class: 'dcols' },
+      el('div', {},
+        D.served || p.todos.length ? [el('h4', {}, t('todos.title', { n: fmt(p.todos.length) })), todoList(id, p.todos, next), D.served ? todoForm(id) : null] : null,
+        p.milestones.length ? [el('h4', {}, t('milestones')), el('ul', { class: 'todos' }, p.milestones.map(m => el('li', { class: m.done ? 'done' : '' },
+          m.done ? null : checkItem(id, 'milestoneDone', m.name), t(m.done ? 'milestone.done' : 'milestone.open', { name: m.name }))))] : null),
+      el('div', {},
+        el('h4', {}, t('timeline')),
+        D.served ? decisionForm(id) : null,
+        events.length ? el('ol', { class: 'timeline', style: 'margin-top:14px' }, events.map(e => el('li', {},
+          el('time', { datetime: e.at || '' }, fmtDate(e.at || '', { dateStyle: 'medium', timeStyle: 'short' })),
+          byTag(e.by), el('b', {}, EVENT[e.type] || e.type), ' ', eventText(e),
+          e.reason ? el('div', { class: 'sub' }, t('event.reason', { reason: e.reason })) : null)))
+        : el('div', { class: 'sub', style: 'margin-top:10px' }, t('timeline.empty')))));
 }
 
 mod('sync', 'repos', t('sync.title'), 12, () => kpis([[sum(D.repos.map(r => r.ahead || 0)), t('kpi.unpushed')], [sum(D.repos.map(r => r.dirty)), t('kpi.dirty')]]));

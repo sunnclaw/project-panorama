@@ -114,8 +114,6 @@
     "mode.editable": " · Editable",
     "mode.readonly": " · Read-only. To edit in the page, run python3 serve.py",
     "edit.status": "Status",
-    "edit.reason": "Reason (optional)",
-    "edit.save": "Change status",
     "error.unknownProject": "This project doesn't exist anymore. Reload the page.",
     "error.badStatus": "That isn't a valid status.",
     "error.badRequest": "The local server didn't accept this request.",
@@ -186,7 +184,8 @@
     "edit.blocking": "Blocking: {name}",
     "error.badWho": "Choose who does it.",
     "error.duplicateTodo": "This project already has an open to-do with that text.",
-    "error.nextStepRemoved": "The separate next step is gone: a project's next step is now its first to-do. Add or reorder to-dos instead."
+    "error.nextStepRemoved": "The separate next step is gone: a project's next step is now its first to-do. Add or reorder to-dos instead.",
+    "board.dragHint": "Drag a card up or down in Active to set the order; the first one is your focus. Drag it to another column to change its status."
   },
   "zh-CN": {
     "language.name": "简体中文",
@@ -303,8 +302,6 @@
     "mode.editable": " · 可编辑",
     "mode.readonly": " · 只读。要在页面上编辑，请运行 python3 serve.py",
     "edit.status": "状态",
-    "edit.reason": "原因（可不填）",
-    "edit.save": "改状态",
     "error.unknownProject": "找不到这个项目，请刷新页面。",
     "error.badStatus": "状态值不合法。",
     "error.badRequest": "本地服务没有接受这个请求。",
@@ -375,7 +372,8 @@
     "edit.blocking": "挡路：{name}",
     "error.badWho": "请选择由谁办。",
     "error.duplicateTodo": "这个项目里已经有一条文字相同的待办。",
-    "error.nextStepRemoved": "单独的下一步已经取消：项目的下一步现在就是排第一的待办。请改为新增待办或调整待办的顺序。"
+    "error.nextStepRemoved": "单独的下一步已经取消：项目的下一步现在就是排第一的待办。请改为新增待办或调整待办的顺序。",
+    "board.dragHint": "拖动卡片：在“进行中”里上下拖是排先后，排第一的是焦点；拖到别的列是改状态。"
   },
   "zh-TW": {
     "language.name": "繁體中文",
@@ -492,8 +490,6 @@
     "mode.editable": " · 可編輯",
     "mode.readonly": " · 唯讀。要在頁面上編輯，請執行 python3 serve.py",
     "edit.status": "狀態",
-    "edit.reason": "原因（可不填）",
-    "edit.save": "變更狀態",
     "error.unknownProject": "找不到這個專案，請重新整理頁面。",
     "error.badStatus": "狀態值不合法。",
     "error.badRequest": "本機服務沒有接受這個請求。",
@@ -564,6 +560,7 @@
     "edit.blocking": "擋路：{name}",
     "error.badWho": "請選擇由誰辦。",
     "error.duplicateTodo": "這個專案裡已經有一筆文字相同的待辦。",
-    "error.nextStepRemoved": "單獨的下一步已經取消：專案的下一步現在就是排第一的待辦。請改為新增待辦或調整待辦的順序。"
+    "error.nextStepRemoved": "單獨的下一步已經取消：專案的下一步現在就是排第一的待辦。請改為新增待辦或調整待辦的順序。",
+    "board.dragHint": "拖曳卡片：在「進行中」裡上下拖曳是排先後，排第一的是焦點；拖曳到別的欄是改狀態。"
   }
 }

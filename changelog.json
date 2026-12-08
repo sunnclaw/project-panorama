@@ -13,7 +13,10 @@
         "Needs review now flags active projects with no open to-do, instead of projects with no next step.",
         "The data format changed. Your projects are converted the first time this version reads them: the old next step becomes the first to-do and each old blocker becomes a blocking to-do. Your original file is kept in the data folder as projects.backup-<date>.json.",
         "The daily briefing prompt changed with the format, so give your agent the new one. The briefing now opens with your focus project's next step and what is waiting on you; the agent keeps to-dos in order but never reorders your projects.",
-        "Marking a project done on the page sets off streamers from both sides and two little horns. It stays off when your system asks for reduced motion."
+        "Marking a project done on the page sets off streamers from both sides and two little horns. It stays off when your system asks for reduced motion.",
+        "On the board, drag a card to another column to change its status; from the keyboard, select it and press Alt + ← / →.",
+        "The project page is laid out again: status is a row of five buttons you click once, the four numbers sit in their own row, to-dos and milestones are on the left, and the timeline with the decision box is on the right.",
+        "One typeface, size and weight scale across every page, including buttons and form fields."
       ]
     },
     {
@@ -83,7 +86,10 @@
         "“需要回顾”现在提醒的是进行中但没有未完成待办的项目，不再是没有下一步的项目。",
         "数据格式变了。这个版本第一次读你的项目时会自动转换：原来的下一步变成排第一的待办，原来的每条卡点变成一条挡路的待办。原文件会留在数据文件夹里，名字是 projects.backup-<日期>.json。",
         "每日简报的提示词随格式一起改了，请把新的提示词给你的 agent。简报开头先说焦点项目的下一步和卡在你手里的事；agent 会维护待办的顺序，但不会改项目的先后。",
-        "在页面上把项目改成“完成”时，两侧会喷出彩色纸带，还有两个小喇叭探出来吹几声。系统要求减少动效时不会出现。"
+        "在页面上把项目改成“完成”时，两侧会喷出彩色纸带，还有两个小喇叭探出来吹几声。系统要求减少动效时不会出现。",
+        "在看板上把卡片拖到别的列就是改状态；用键盘时选中卡片再按 Alt + ← / →。",
+        "项目详情页重新排版：状态是一排五个按钮，点一下就改；四个数字单独一行；左边是待办和里程碑，右边是时间线和“记一条决定”。",
+        "全站统一成一套字体、字号和粗细，按钮和输入框也一样。"
       ]
     },
     {
@@ -153,7 +159,10 @@
         "「需要回顧」現在提醒的是進行中但沒有未完成待辦的專案，不再是沒有下一步的專案。",
         "資料格式變了。這個版本第一次讀你的專案時會自動轉換：原來的下一步變成排第一的待辦，原來的每筆卡點變成一筆擋路的待辦。原檔案會留在資料資料夾裡，名稱是 projects.backup-<日期>.json。",
         "每日簡報的提示詞隨格式一起改了，請把新的提示詞交給你的 agent。簡報開頭先說焦點專案的下一步和卡在你手裡的事；agent 會維護待辦的順序，但不會改專案的先後。",
-        "在頁面上把專案改成「完成」時，兩側會噴出彩色紙帶，還有兩個小喇叭探出來吹幾聲。系統要求減少動態效果時不會出現。"
+        "在頁面上把專案改成「完成」時，兩側會噴出彩色紙帶，還有兩個小喇叭探出來吹幾聲。系統要求減少動態效果時不會出現。",
+        "在看板上把卡片拖曳到別的欄就是改狀態；用鍵盤時選取卡片再按 Alt + ← / →。",
+        "專案詳情頁重新排版：狀態是一排五個按鈕，點一下就改；四個數字單獨一列；左邊是待辦和里程碑，右邊是時間軸和「記一條決定」。",
+        "全站統一成一套字型、字級和粗細，按鈕和輸入框也一樣。"
       ]
     },
     {
