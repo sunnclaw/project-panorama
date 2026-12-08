@@ -86,10 +86,19 @@ svg text { fill: var(--text-2); font-size: 11px; }
 .edit select, .edit input, .edit button { font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
 .edit input { flex: 1; min-width: 8em; }
 .edit input[type=checkbox] { flex: none; min-width: 0; }
-/* 设置页：一项一行，标签在上 */
+/* 设置页：短标题在上，解释收进问号里。四个短的一行，两个长的一行，保存按钮单独靠右 */
 .edit textarea { font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; resize: vertical; }
 fieldset.edit { border: 0; padding: 0; margin: 0; }
-.field { flex: 1 1 300px; align-self: start; display: grid; gap: 4px; font-size: 13px; margin-bottom: 6px; } /* 模块宽就多排几栏，不在右边留白 */
+.field { flex: 1 1 180px; align-self: start; display: grid; gap: 6px; font-size: 13px; }
+.field.wide { flex: 2 1 380px; }
+.field input, .field select, .field textarea { width: 100%; padding: 7px 10px; }
+.lab { display: inline-flex; align-items: center; gap: 6px; }
+.field .lab { color: var(--text-2); }
+.edit .q { flex: none; width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: none; color: var(--text-2); font-size: 11px; line-height: 1; cursor: help; transition: color .2s, border-color .2s; }
+.lab:hover .q, .edit .q:focus-visible { color: var(--accent); border-color: var(--accent); }
+.edit .brk { flex-basis: 100%; height: 0; margin-top: -14px; } /* 换行用的空元素，把它自己多出来的那道行距抵掉 */
+.edit:has(> .field) { gap: 14px 16px; }
+.edit:has(> .field) > button { margin-left: auto; padding: 7px 18px; }
 .edit button { cursor: pointer; background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .edit button:disabled { opacity: .5; cursor: default; }
 .edit :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -144,7 +153,7 @@ ol.timeline time { color: var(--text-2); font-size: 13px; margin-right: 8px; fon
 .by { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 0 8px; border-radius: 99px; margin-right: 8px; border: 1px solid var(--line); }
 .by::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--s2); }
 .by:not([data-by=you])::before { background: var(--s1); }
-#tip { position: fixed; pointer-events: none; background: var(--text); color: var(--bg); font-size: 12px; padding: 6px 10px; border-radius: 8px; white-space: pre; opacity: 0; transition: opacity .15s; z-index: 9; }
+#tip { position: fixed; pointer-events: none; background: var(--text); color: var(--bg); font-size: 12px; padding: 6px 10px; border-radius: 8px; white-space: pre-wrap; max-width: 320px; line-height: 1.5; opacity: 0; transition: opacity .15s; z-index: 9; }
 .hit { fill: transparent; transition: fill .15s; }
 .hit:hover { fill: color-mix(in srgb, var(--line) 50%, transparent); }
 
@@ -196,7 +205,6 @@ body.arranging .mod:not(.drag) { background-color: color-mix(in srgb, var(--surf
 .theme .swatch i:first-child { width: 26px; height: 26px; border-radius: 9px; background: var(--accent); }
 .theme .swatch i:nth-child(2) { flex: 1; opacity: .8; }
 .theme .swatch i:last-child { width: 28%; height: 20px; border-radius: 10px; background: var(--accent-soft); }
-.themes + .sub { margin: 12px 0 0; }
 /* 模块右上角的移除按钮 */
 .mhead .x { margin-left: auto; margin-right: -8px; width: 24px; height: 24px; border: 0; border-radius: 8px; background: none; color: var(--text-2); font-size: 16px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity .2s, background-color .2s; }
 .mod:hover .x, .mhead .x:focus-visible { opacity: .8; }
@@ -277,9 +285,19 @@ function el(tag, attrs, ...kids) {
 }
 const tip = document.getElementById('tip');
 function hover(e, text) {
-  e.addEventListener('mousemove', ev => { tip.textContent = text; tip.style.opacity = 1; tip.style.left = Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px'; tip.style.top = ev.clientY + 14 + 'px'; });
+  const show = (x, y) => { tip.textContent = text; tip.style.opacity = 1; tip.style.left = Math.max(8, Math.min(x, innerWidth - tip.offsetWidth - 8)) + 'px'; tip.style.top = y + 'px'; };
+  e.addEventListener('mousemove', ev => show(ev.clientX + 14, ev.clientY + 14));
   e.addEventListener('mouseleave', () => tip.style.opacity = 0);
+  // 键盘和触屏没有悬浮：焦点落到里面（比如问号按钮）时在它下面显示
+  e.addEventListener('focusin', ev => { const r = ev.target.getBoundingClientRect(); show(r.left, r.bottom + 8); });
+  e.addEventListener('focusout', () => tip.style.opacity = 0);
 }
+// 短标题加一个问号：解释不占版面，悬浮或聚焦到问号时才显示
+const lab = (label, hint, tag = 'span', ...before) => {
+  const e = el(tag, { class: 'lab' }, ...before, label, hint ? el('button', { type: 'button', class: 'q', 'aria-label': hint }, '?') : null);
+  if (hint) hover(e, hint);
+  return e;
+};
 const sum = a => a.reduce((x, y) => x + y, 0);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const daysAgo = d => d ? Math.round((new Date(D.generated.slice(0, 10)) - new Date(d)) / 864e5) : null;
@@ -557,7 +575,8 @@ mod('others', 'repos', t('others.title'), 12, () => (D.others || []).length ? el
 // ---------- 设置 ----------
 const LANGS = Object.entries(window.STRINGS).map(([l, s]) => [l, s['language.name']]); // 文案表里的语言；语言名用各自的写法，不翻译
 const lines = s => s.split('\n').map(x => x.trim()).filter(Boolean);
-const field = (label, control, hint) => el('label', { class: 'field' }, el('span', {}, label), control, hint ? el('span', { class: 'sub' }, hint) : null);
+const field = (label, control, hint) => el('label', { class: control.tagName === 'TEXTAREA' ? 'field wide' : 'field' }, lab(label, hint), control);
+const brk = () => el('i', { class: 'brk' });
 // 不开服务时只显示当前的值；服务端校验并保存，改了扫描的文件夹或账号会重新扫描
 mod('settings', 'settings', t('settings.title'), 12, () => {
   const s = D.settings, firstRun = !s.roots.length;
@@ -569,8 +588,8 @@ mod('settings', 'settings', t('settings.title'), 12, () => {
   const fields = [
     firstRun && D.served ? el('div', { class: 'ask' }, t('settings.firstRun')) : null,
     field(t('settings.boardName'), name, t('settings.boardNameHint')), field(t('settings.language'), lang),
-    field(t('settings.activeLimit'), limit), field(t('settings.stalledDays'), days),
-    field(t('settings.roots'), roots, t('settings.rootsHint')), field(t('settings.owners'), owners, t('settings.ownersHint')),
+    field(t('settings.activeLimit'), limit, t('settings.activeLimitHint')), field(t('settings.stalledDays'), days, t('settings.stalledDaysHint')), brk(),
+    field(t('settings.roots'), roots, t('settings.rootsHint')), field(t('settings.owners'), owners, t('settings.ownersHint')), brk(),
   ];
   if (!D.served) return [el('div', { class: 'sub' }, t('settings.readonly')), el('fieldset', { class: 'edit', disabled: '' }, fields)];
   return editForm(fields, t('settings.save'), () => ({ type: 'settings', boardName: name.value, language: lang.value,
@@ -583,15 +602,18 @@ mod('settings', 'settings', t('settings.title'), 12, () => {
 // 更新相关的操作只重画“更新”模块，不动设置表单里正在填、还没保存的内容
 function redrawUpdates() { grid.querySelector('[data-id="updates"] .mbody')?.replaceWith(el('div', { class: 'mbody' }, MODS.updates.render())); }
 // 配色只存在这个浏览器里：没有本地服务、只读打开时也能换
-mod('theme', 'settings', t('theme.title'), 12, () => [
-  el('div', { class: 'themes', role: 'radiogroup', 'aria-label': t('theme.title') },
+mod('theme', 'settings', t('theme.title'), 12, () => {
+  const group = el('div', { class: 'themes', role: 'radiogroup', 'aria-label': t('theme.title'), 'aria-description': t('theme.hint') },
     [['mint', t('theme.mint'), t('theme.mintHint')], ['ink', t('theme.ink'), t('theme.inkHint')], ['paper', t('theme.paper'), t('theme.paperHint')]].map(([id, name, hint]) => {
       const input = el('input', { type: 'radio', name: 'theme', value: id });
       input.checked = id === document.documentElement.dataset.theme;
       input.onchange = () => { document.documentElement.dataset.theme = id; try { localStorage.setItem('panorama-theme', id); } catch {} };
       return el('label', { class: 'theme', 'data-theme': id }, input, el('span', { class: 'swatch', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')), el('b', {}, name), el('span', { class: 'sub' }, hint));
-    })),
-  el('p', { class: 'sub' }, t('theme.hint'))]);
+    }));
+  for (const card of group.children) card.addEventListener('focusin', e => e.stopPropagation()); // 用键盘换配色时别弹说明挡住卡片
+  hover(group, t('theme.hint'));
+  return group;
+});
 mod('updates', 'settings', t('updates.title'), 5, () => {
   const c = D.settings.lastUpdateCheck, msg = el('span', { class: 'err', role: 'alert' });
   const news = D.updateAvailable && [ // 有新版本时 Release 说明排在最上面
@@ -613,10 +635,10 @@ mod('updates', 'settings', t('updates.title'), 5, () => {
       const err = await act({ auto: false }, '/api/check-updates', redrawUpdates);
       if (err) { msg.textContent = err; btn.disabled = false; btn.textContent = t('updates.checkNow'); }
     };
-    controls = el('div', { class: 'edit' }, el('label', {}, box, ' ', t('updates.auto')), btn, msg);
+    controls = el('div', { class: 'edit' }, lab(t('updates.auto'), t('updates.autoHint'), 'label', box), btn, msg);
   }
   return [news, el('div', {}, t('updates.version', { version: D.version })), status ? el('div', { class: 'sub' }, status) : null,
-    controls, el('p', { class: 'sub' }, t('updates.privacy'))];
+    controls];
 });
 // 更新记录随代码一起嵌进网页（collect.render），不联网也能看
 // 只展开最新的一个版本，其余收起，点版本号展开
