@@ -173,9 +173,17 @@ tr:hover td { background: color-mix(in srgb, var(--accent-soft) 50%, transparent
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 /* 看板：五列，每列是一个 <details>，“完成”“放弃”默认收起只显示数量 */
 .board { display: flex; gap: 12px; align-items: stretch; overflow-x: auto; } /* 各列一样高：卡片拖进拖出时，列的底框不跟着伸缩 */
-.col { flex: 1 1 0; min-width: 190px; background: var(--bg); border-radius: 12px; padding: 8px; }
+/* 列没有底色和框，只靠标题前的阶段色圆点区分；拖卡片时才露出虚线框，提示可以放进去 */
+.col { --c: var(--s-other); flex: 1 1 0; min-width: 190px; border-radius: 12px; padding: 8px; border: 1px solid transparent; }
+.col[data-status=idea] { --c: var(--s4); }
+.col[data-status=active] { --c: var(--accent); }
+.col[data-status=paused] { --c: var(--text-2); }
+.col[data-status=done] { --c: var(--s3); }
+.col .pcard { box-shadow: 0 1px 2px color-mix(in srgb, var(--c) 12%, transparent); }
 .col:not([open]) { flex: none; min-width: 0; }
+body.lifting .col { border: 1px dashed color-mix(in srgb, var(--c) 40%, var(--line)); }
 .col summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 2px 4px; white-space: nowrap; }
+.col summary::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 6px 1px 2px; background: var(--c); vertical-align: middle; }
 .col summary .n { color: var(--text-2); font-weight: 400; margin-left: 6px; font-variant-numeric: tabular-nums; }
 .pcard { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 8px; transition: border-color .2s, box-shadow .2s; }
 .pcard:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow: var(--shadow); }
@@ -283,6 +291,15 @@ body.arranging .mod:not(.drag) { background-color: color-mix(in srgb, var(--surf
 #adder::backdrop { background: rgba(16,28,24,.35); }
 #adder[open] { animation: rise .3s var(--ease); }
 #adder h3 { margin: 0 0 2px; font-size: 17px; }
+/* 网页自己的确认框，代替浏览器的 confirm / alert / prompt */
+#ask { width: min(420px, calc(100vw - 32px)); padding: 22px; color: var(--text); box-shadow: var(--lift); }
+#ask::backdrop { background: rgba(16,28,24,.35); }
+#ask[open] { animation: rise .3s var(--ease); }
+#ask p { flex-basis: 100%; margin: 0 0 6px; }
+#ask form { margin: 0; justify-content: flex-end; }
+#ask input { flex-basis: 100%; margin-bottom: 6px; }
+#ask button { padding: 7px 18px; }
+#ask button.ghost { background: none; color: var(--text-2); border-color: var(--line); }
 .picks { display: grid; gap: 6px; margin: 14px 0; max-height: 50vh; overflow: auto; padding: 2px; }
 .picks button { display: flex; justify-content: space-between; align-items: center; gap: 12px; font: inherit; color: var(--text); text-align: left; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; transition: border-color .2s, transform .2s var(--ease); }
 .picks button:hover { border-color: var(--accent); transform: translateX(2px); }
@@ -443,9 +460,9 @@ function statusSeg(id, p) {
     const b = el('button', { type: 'button', 'aria-pressed': String(st === p.status) }, label);
     b.onclick = async () => {
       const risk = statusRisk(id, st);
-      if (st === p.status || risk && !confirm(risk)) return;
+      if (st === p.status || risk && !await ask(risk)) return;
       const err = await act({ type: 'statusChange', project: id, status: st, reason: '' });
-      if (err) alert(err);
+      if (err) tell(err);
     };
     return b;
   }));
@@ -499,7 +516,7 @@ function celebrate() {
 // 成功后把键盘焦点放回同一条（或它上面的同一个按钮），不用鼠标也能连着调
 async function change(action, key, ctl) {
   const err = await act(action);
-  if (err) { refresh(); alert(err); }
+  if (err) { refresh(); tell(err); }
   const row = ctl && [...grid.querySelectorAll('[data-key]')].find(e => e.dataset.key === key);
   if (row) (ctl === 'row' ? row : row.querySelector(`[data-ctl="${ctl}"]`))?.focus();
 }
@@ -761,9 +778,9 @@ function boardCard(card, id, order) {
   };
   const setStatus = async (to, before) => {
     const risk = statusRisk(id, to);
-    if (risk && !confirm(risk)) return refresh();
+    if (risk && !await ask(risk)) return refresh();
     const err = await act({ type: 'statusChange', project: id, status: to, reason: '' });
-    if (err) { refresh(); return alert(err); }
+    if (err) { refresh(); return tell(err); }
     if (to === 'active' && before != null) await reorder(before); else refocus(); // 改成进行中的默认排最后，拖到了中间就再排一次
   };
   card.classList.add('sortable'); card.tabIndex = 0; card.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight');
@@ -846,14 +863,33 @@ function projectDetail(id) {
         : el('div', { class: 'sub', style: 'margin-top:10px' }, t('timeline.empty')))),
     D.served ? projectSettings(id) : null);
 }
+// 网页自己的提示框，代替浏览器的 confirm / alert / prompt，样式跟着主题走。
+// ask(text) → 点确定为 true；ask(text, { value }) → 输入的文字，取消为 null；tell(text) 只有一个“知道了”
+const askBox = el('dialog', { id: 'ask', class: 'card', 'aria-describedby': 'ask-text' });
+askBox.addEventListener('click', e => { if (e.target === askBox) askBox.close(); }); // 点遮罩等于取消
+document.body.append(askBox);
+function ask(text, { value = null, danger = false, cancel = true } = {}) {
+  const input = value == null ? null : el('input', { type: 'text', value, 'aria-label': text, autofocus: '' });
+  const no = cancel ? el('button', { type: 'button', class: 'ghost', ...(danger && !input ? { autofocus: '' } : {}) }, t('dialog.cancel')) : null;
+  const yes = el('button', { value: 'ok', ...(danger ? { class: 'danger' } : {}), ...(input || danger && cancel ? {} : { autofocus: '' }) }, t(cancel ? 'dialog.ok' : 'dialog.gotIt'));
+  if (no) no.onclick = () => askBox.close();
+  askBox.replaceChildren(el('form', { method: 'dialog', class: 'edit' }, el('p', { id: 'ask-text' }, text), input, no, yes));
+  askBox.returnValue = ''; // Esc 和点遮罩都不改它，就是取消
+  askBox.showModal();
+  return new Promise(done => askBox.addEventListener('close', () => {
+    const ok = askBox.returnValue === 'ok';
+    done(input ? (ok ? input.value : null) : ok);
+  }, { once: true }));
+}
+const tell = text => ask(text, { cancel: false });
 // 有失败就弹出来：这几个小按钮旁边没地方放错误文字
-const actOrAlert = async action => { const err = await act(action); if (err) alert(err); };
+const actOrAlert = async action => { const err = await act(action); if (err) tell(err); };
 function milestoneCtl(id, m) {
   if (!D.served) return null;
   const rename = el('button', { type: 'button', class: 'mini', 'aria-label': t('edit.renameNamed', { name: m.name }) }, t('edit.rename'));
-  rename.onclick = () => { const to = prompt(t('milestone.renamePrompt'), m.name); if (to != null && to.trim() !== m.name.trim()) actOrAlert({ type: 'milestoneRename', project: id, name: m.name, to }); };
+  rename.onclick = async () => { const to = await ask(t('milestone.renamePrompt'), { value: m.name }); if (to != null && to.trim() !== m.name.trim()) actOrAlert({ type: 'milestoneRename', project: id, name: m.name, to }); };
   const del = el('button', { type: 'button', class: 'mini', 'aria-label': t('edit.deleteNamed', { name: m.name }) }, t('edit.delete'));
-  del.onclick = () => confirm(t('confirm.milestoneDelete', { name: m.name })) && actOrAlert({ type: 'milestoneDelete', project: id, name: m.name });
+  del.onclick = async () => await ask(t('confirm.milestoneDelete', { name: m.name }), { danger: true }) && actOrAlert({ type: 'milestoneDelete', project: id, name: m.name });
   return [rename, del];
 }
 function milestoneForm(id) {
@@ -868,7 +904,7 @@ function projectSettings(id) {
   const tagline = el('input', { type: 'text', value: p.tagline, placeholder: t('project.tagline'), 'aria-label': t('project.tagline') });
   const path = el('input', { type: 'text', list: 'unassigned-paths', placeholder: t('project.pathAdd'), 'aria-label': t('project.pathAdd') });
   const del = el('button', { type: 'button', class: 'danger' }, t('project.delete'));
-  del.onclick = () => confirm(t('confirm.delete', { title: p.title })) && actOrAlert({ type: 'projectDelete', project: id });
+  del.onclick = async () => await ask(t('confirm.delete', { title: p.title }), { danger: true }) && actOrAlert({ type: 'projectDelete', project: id });
   const unlink = x => { const b = el('button', { type: 'button', class: 'mini', 'aria-label': t('project.unlinkNamed', { name: x }) }, t('project.unlink')); b.onclick = () => actOrAlert({ type: 'pathRemove', project: id, path: x }); return b; };
   const box = el('details', { class: 'pedit', ...(editOpen === id ? { open: '' } : {}) },
     el('summary', {}, t('project.settings')),
