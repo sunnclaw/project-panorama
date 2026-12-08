@@ -1,6 +1,12 @@
 {
   "en": [
     {
+      "version": "0.2.2",
+      "changes": [
+        "New license: PolyForm Noncommercial 1.0.0. Personal use, study, research, hobby projects and noncommercial organizations stay free; commercial use needs a separate license. Versions up to v0.2.1 remain under MIT."
+      ]
+    },
+    {
       "version": "0.2.1",
       "changes": [
         "Changing the language takes effect right away instead of after a full rescan of your folders.",
@@ -34,6 +40,12 @@
   ],
   "zh-CN": [
     {
+      "version": "0.2.2",
+      "changes": [
+        "许可证改为 PolyForm Noncommercial 1.0.0：个人使用、学习、研究、业余项目和非营利组织仍然免费；商用需要另外取得授权。v0.2.1 及之前的版本仍然适用 MIT。"
+      ]
+    },
+    {
       "version": "0.2.1",
       "changes": [
         "切换语言后立刻生效，不用再等重新扫描一遍文件夹。",
@@ -66,6 +78,12 @@
     }
   ],
   "zh-TW": [
+    {
+      "version": "0.2.2",
+      "changes": [
+        "授權條款改為 PolyForm Noncommercial 1.0.0：個人使用、學習、研究、業餘專案和非營利組織仍然免費；商業使用需要另外取得授權。v0.2.1 及之前的版本仍然適用 MIT。"
+      ]
+    },
     {
       "version": "0.2.1",
       "changes": [
