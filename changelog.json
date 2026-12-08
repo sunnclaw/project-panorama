@@ -16,7 +16,8 @@
         "Marking a project done on the page sets off streamers from both sides and two little horns. It stays off when your system asks for reduced motion.",
         "On the board, drag a card to another column to change its status; from the keyboard, select it and press Alt + ← / →.",
         "The project page is laid out again: status is a row of five buttons you click once, the four numbers sit in their own row, to-dos and milestones are on the left, and the timeline with the decision box is on the right.",
-        "One typeface, size and weight scale across every page, including buttons and form fields."
+        "One typeface, size and weight scale across every page, including buttons and form fields.",
+        "The Settings form has short labels; the explanation of each option appears when you hover its question mark."
       ]
     },
     {
@@ -89,7 +90,8 @@
         "在页面上把项目改成“完成”时，两侧会喷出彩色纸带，还有两个小喇叭探出来吹几声。系统要求减少动效时不会出现。",
         "在看板上把卡片拖到别的列就是改状态；用键盘时选中卡片再按 Alt + ← / →。",
         "项目详情页重新排版：状态是一排五个按钮，点一下就改；四个数字单独一行；左边是待办和里程碑，右边是时间线和“记一条决定”。",
-        "全站统一成一套字体、字号和粗细，按钮和输入框也一样。"
+        "全站统一成一套字体、字号和粗细，按钮和输入框也一样。",
+        "设置表单的标题改短了，每个选项的解释收进问号里，鼠标指上去才显示。"
       ]
     },
     {
@@ -162,7 +164,8 @@
         "在頁面上把專案改成「完成」時，兩側會噴出彩色紙帶，還有兩個小喇叭探出來吹幾聲。系統要求減少動態效果時不會出現。",
         "在看板上把卡片拖曳到別的欄就是改狀態；用鍵盤時選取卡片再按 Alt + ← / →。",
         "專案詳情頁重新排版：狀態是一排五個按鈕，點一下就改；四個數字單獨一列；左邊是待辦和里程碑，右邊是時間軸和「記一條決定」。",
-        "全站統一成一套字型、字級和粗細，按鈕和輸入框也一樣。"
+        "全站統一成一套字型、字級和粗細，按鈕和輸入框也一樣。",
+        "設定表單的標題改短了，每個選項的說明收進問號裡，滑鼠指上去才顯示。"
       ]
     },
     {
