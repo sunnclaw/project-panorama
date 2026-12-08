@@ -95,7 +95,8 @@ button.flag[aria-pressed=false] { background: none; color: var(--text-2); box-sh
 .todos li:hover button.flag, .todos li:focus-within button.flag { opacity: 1; }
 button.flag:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* 排序：整条按住就能拖，键盘上按 Alt + ↑ / ↓ */
-.sortable { cursor: grab; }
+.sortable { cursor: grab; user-select: none; -webkit-user-select: none; } /* 按住是拖，不是选字 */
+.pcard.sortable .ptitle { -webkit-user-drag: none; }
 .sortable:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 .moving { opacity: .55; border-radius: 8px; background: var(--accent-soft); }
 .review li { padding: 4px 0; }
@@ -669,6 +670,7 @@ function boardCard(card, id, order) {
     if (to === 'active' && before != null) await reorder(before); else refocus(); // 改成进行中的默认排最后，拖到了中间就再排一次
   };
   card.classList.add('sortable'); card.tabIndex = 0; card.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight');
+  card.addEventListener('dragstart', e => e.preventDefault()); // 整张卡片是个链接，浏览器会把它当成“拖链接”抢走，我们的拖动就被取消了
   card.addEventListener('keydown', e => {
     if (!e.altKey || e.target !== card) return;
     const side = { ArrowLeft: -1, ArrowRight: 1 }[e.key], to = cols[cols.indexOf(P[id].status) + side], [keys, i] = order || [[], 0];
