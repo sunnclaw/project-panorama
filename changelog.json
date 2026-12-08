@@ -1,6 +1,21 @@
 {
   "en": [
     {
+      "version": "0.3.0",
+      "changes": [
+        "Free placement: drag a module to any column. Modules float up into the space above them, so two modules sit side by side whenever their columns don't overlap.",
+        "Modules line up with their neighbours, and can no longer be shrunk so far that their content is cut off.",
+        "Remove a module from a page, or add any module to any page, with the new Add module button in the dock.",
+        "Three colour schemes on the Settings page: Celadon, Ink and Paper, each in light and dark.",
+        "While you drag or resize, a dot grid shows the columns and rises under the pointer.",
+        "The dock hides itself and comes back when the pointer nears the bottom edge.",
+        "A short tour the first time you open the page.",
+        "The changelog starts collapsed, and the settings form takes less room.",
+        "The page and docs say agent instead of Claude, since any coding agent can keep the data. New data uses \"agent\"; existing data that says \"claude\" keeps working.",
+        "Your saved layout is reset once by this update, because the way layouts are stored changed."
+      ]
+    },
+    {
       "version": "0.2.2",
       "changes": [
         "New license: PolyForm Noncommercial 1.0.0. Personal use, study, research, hobby projects and noncommercial organizations stay free; commercial use needs a separate license. Versions up to v0.2.1 remain under MIT."
@@ -40,6 +55,21 @@
   ],
   "zh-CN": [
     {
+      "version": "0.3.0",
+      "changes": [
+        "自由放置：模块可以拖到任意一列。模块会自动往上靠，所以两个模块只要所在的列不重叠就会并排。",
+        "模块会和旁边的模块对齐；缩小时不会再小到把内容裁掉。",
+        "可以把模块从一页移除，也可以用 dock 上新的“添加模块”把任何模块加到任何一页。",
+        "设置页新增三套配色：青瓷、墨蓝、暖纸，每套都有浅色和深色。",
+        "拖动或改尺寸时，页面上出现一层标出各列的点阵，指针下面的点会隆起。",
+        "dock 会自动下潜，鼠标靠近底边时再浮出来。",
+        "第一次打开页面时有一段简短的新手引导。",
+        "更新记录默认收起，设置表单占的地方更小。",
+        "页面和文档里的 Claude 改成了 agent，因为任何编程 agent 都可以维护这些数据。新数据写 \"agent\"，已有数据里的 \"claude\" 继续有效。",
+        "这次更新会把你保存的布局重置一次，因为布局的保存方式变了。"
+      ]
+    },
+    {
       "version": "0.2.2",
       "changes": [
         "许可证改为 PolyForm Noncommercial 1.0.0：个人使用、学习、研究、业余项目和非营利组织仍然免费；商用需要另外取得授权。v0.2.1 及之前的版本仍然适用 MIT。"
@@ -78,6 +108,21 @@
     }
   ],
   "zh-TW": [
+    {
+      "version": "0.3.0",
+      "changes": [
+        "自由擺放：模組可以拖到任意一欄。模組會自動往上靠，所以兩個模組只要所在的欄不重疊就會並排。",
+        "模組會和旁邊的模組對齊；縮小時不會再小到把內容裁掉。",
+        "可以把模組從一頁移除，也可以用 dock 上新的「新增模組」把任何模組加到任何一頁。",
+        "設定頁新增三套配色：青瓷、墨藍、暖紙，每套都有淺色和深色。",
+        "拖曳或調整大小時，頁面上出現一層標出各欄的點陣，指標下面的點會隆起。",
+        "dock 會自動下潛，滑鼠靠近底邊時再浮出來。",
+        "第一次開啟頁面時有一段簡短的新手導覽。",
+        "更新紀錄預設收合，設定表單占的地方更小。",
+        "頁面和文件裡的 Claude 改成了 agent，因為任何程式設計 agent 都可以維護這些資料。新資料寫 \"agent\"，既有資料裡的 \"claude\" 繼續有效。",
+        "這次更新會把你儲存的版面重設一次，因為版面的儲存方式變了。"
+      ]
+    },
     {
       "version": "0.2.2",
       "changes": [
