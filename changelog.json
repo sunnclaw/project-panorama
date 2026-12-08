@@ -1,6 +1,13 @@
 {
   "en": [
     {
+      "version": "0.2.1",
+      "changes": [
+        "Changing the language takes effect right away instead of after a full rescan of your folders.",
+        "Opening and refreshing the page is about four times faster: repos are now scanned in parallel."
+      ]
+    },
+    {
       "version": "0.2.0",
       "changes": [
         "Projects are now separate from repos: a project can link several repos, plain folders or nothing at all, and every worktree of a linked repo counts automatically.",
@@ -27,6 +34,13 @@
   ],
   "zh-CN": [
     {
+      "version": "0.2.1",
+      "changes": [
+        "切换语言后立刻生效，不用再等重新扫描一遍文件夹。",
+        "打开和刷新页面快了大约四倍：仓库改为同时扫描。"
+      ]
+    },
+    {
       "version": "0.2.0",
       "changes": [
         "项目和仓库分开了：一个项目可以关联多个仓库、普通文件夹，或者什么都不关联；关联仓库的所有 worktree 自动算在内。",
@@ -52,6 +66,13 @@
     }
   ],
   "zh-TW": [
+    {
+      "version": "0.2.1",
+      "changes": [
+        "切換語言後立刻生效，不用再等重新掃描一遍資料夾。",
+        "開啟和重新整理頁面快了大約四倍：儲存庫改為同時掃描。"
+      ]
+    },
     {
       "version": "0.2.0",
       "changes": [
