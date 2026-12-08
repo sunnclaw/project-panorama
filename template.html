@@ -700,8 +700,8 @@ function todoForm(id) {
 
 // 一张项目卡片，看板上只用这一个函数画卡片，编辑控件也挂在这里（勾掉按钮是 position: relative，整张卡片照样能点开详情）
 // order 只有进行中一列给：[这一列按先后排的 id, 这张卡片的位置]，排第一的是焦点；由服务打开时可以拖动或用按钮排先后
-// 进行中的项目没有下一步时说的一句话：只剩等外部的事，和一条待办都没有，是两种情况
-const idleHint = p => t(p.todos.length ? 'idle.external' : 'idle.none');
+// 进行中、没有下一步、却还有没完成的待办：只剩等外部的事，说一句。一条没完成的都没有时不说，它已经在“需要回顾”里（没有待办）
+const idleHint = (p, next) => !next && p.status === 'active' && p.todos.some(td => !td.done) ? el('div', { class: 'sub idle' }, t('idle.external')) : null;
 function projectCard(id, order) {
   const p = P[id], { stage, nextStep: next, waitingOn, latestEvent: last, stalled, overLimit } = D.derived[id];
   const card = el('article', { class: 'pcard' + (stalled || overLimit || waitingOn.length ? ' warn' : ''), 'data-id': id, 'data-key': id },
@@ -709,7 +709,7 @@ function projectCard(id, order) {
     order?.[1] === 0 ? el('span', { class: 'flag focus' }, t('flag.focus')) : null,
     stalled ? flag('stalled') : null, overLimit ? flag('overLimit') : null,
     waitingOn.length ? el('span', { class: 'flag' }, [t('flag.blocked'), ...waitingOn.map(w => WAIT[w])].join(' · ')) : null, // 卡住的仍然是进行中
-    next ? el('div', {}, checkItem(id, 'todoDone', next.text), el('span', { class: 'sub' }, t('nextStep') + ' '), next.text) : p.status === 'active' ? el('div', { class: 'sub idle' }, idleHint(p)) : null, // 进行中却没有能办的事：留在这一列，提醒一句
+    next ? el('div', {}, checkItem(id, 'todoDone', next.text), el('span', { class: 'sub' }, t('nextStep') + ' '), next.text) : idleHint(p, next),
     stage ? el('div', { class: 'sub' }, checkItem(id, 'milestoneDone', stage), t('milestone.next', { name: stage })) : null,
     last ? el('div', { class: 'sub' }, `${fmtDate(last.at || '')} · ${EVENT[last.type] || last.type} · ${eventText(last)}`) : null);
   return D.served ? boardCard(card, id, order) : card;
@@ -771,7 +771,7 @@ function projectDetail(id) {
       stat(t('stat.unpushed'), r.ahead != null ? fmt(r.ahead) : r.repos.length ? t('noRemote') : '—'), stat(t('stat.dirty'), r.dirty == null ? '—' : fmt(r.dirty))),
     el('div', { class: 'dcols' },
       el('div', {},
-        D.served || p.todos.length || p.status === 'active' ? [el('h4', {}, t('todos.title', { n: fmt(p.todos.length) })), todoList(id, p.todos, next), p.status === 'active' && !next ? el('div', { class: 'sub idle' }, idleHint(p)) : null, D.served ? todoForm(id) : null] : null,
+        D.served || p.todos.length || p.status === 'active' ? [el('h4', {}, t('todos.title', { n: fmt(p.todos.length) })), todoList(id, p.todos, next), idleHint(p, next), D.served ? todoForm(id) : null] : null,
         p.milestones.length ? [el('h4', {}, t('milestones')), el('ul', { class: 'todos' }, p.milestones.map(m => el('li', { class: m.done ? 'done' : '' },
           m.done ? null : checkItem(id, 'milestoneDone', m.name), t(m.done ? 'milestone.done' : 'milestone.open', { name: m.name }))))] : null),
       el('div', {},
