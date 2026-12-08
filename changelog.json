@@ -1,6 +1,21 @@
 {
   "en": [
     {
+      "version": "0.4.0",
+      "changes": [
+        "Each project now has one ordered list of to-dos. The first open to-do that you or your agent can do is the project's next step, so there is no separate next step to keep in sync.",
+        "A to-do can be for you, for your agent, or external: something another party has to do, such as a store review.",
+        "Blockers are now to-dos marked as blocking. A new Blockers module on the Overview groups them by who the project is waiting on, with those waiting on you first, and board cards say \"Blocked · waiting on you\". A blocked project still counts as active.",
+        "Do now has two columns: the first to-do for you and the first to-do your agent can take, for every active project.",
+        "Order your active projects by dragging their cards in the board's Active column. The first one is your focus, and Do now and Blockers follow that order.",
+        "With serve.py running you can add a to-do on the project page, drag to-dos into order and mark one as blocking. Everything you can drag also has move up and move down buttons, so it works from the keyboard.",
+        "At a glance counts only active projects and shows the number of blockers. Unpushed commits and uncommitted files moved to the Repos page. The \"Who does the to-dos\" module is no longer on the Overview by default; add it back with Add module.",
+        "Needs review now flags active projects with no open to-do, instead of projects with no next step.",
+        "The data format changed. Your projects are converted the first time this version reads them: the old next step becomes the first to-do and each old blocker becomes a blocking to-do. Your original file is kept in the data folder as projects.backup-<date>.json.",
+        "The daily briefing prompt changed with the format, so give your agent the new one. The briefing now opens with your focus project's next step and what is waiting on you; the agent keeps to-dos in order but never reorders your projects."
+      ]
+    },
+    {
       "version": "0.3.0",
       "changes": [
         "Free placement: drag a module to any column. Modules float up into the space above them, so two modules sit side by side whenever their columns don't overlap.",
@@ -55,6 +70,21 @@
   ],
   "zh-CN": [
     {
+      "version": "0.4.0",
+      "changes": [
+        "每个项目现在只有一个有顺序的待办列表。排在最前面的、你或 agent 能办的那条没完成的待办就是下一步，不用再单独维护一个下一步。",
+        "待办可以由你办、由 agent 办，或者由外部办：要等别人的事，比如平台审核。",
+        "卡点现在就是被标为挡路的待办。总览新增“卡点”模块，按在等谁分组，等你的排最前；看板卡片上会标出“卡住 · 等你”。卡住的项目仍然算进行中。",
+        "“现在最该做的”分成两栏：每个进行中项目里你该办的第一件事，和可以交给 agent 的第一件事。",
+        "在看板的进行中一列拖动卡片，可以排进行中项目的先后。排第一的是焦点，“现在最该做的”和“卡点”都按这个先后排。",
+        "运行 serve.py 时，可以在项目详情里新增待办、拖动待办调整顺序、把待办标为挡路。能拖的地方都有上移、下移按钮，不用鼠标也能调。",
+        "“一眼看全”只统计进行中的项目，并显示卡点数。没推送的提交和没提交的文件挪到了仓库页。“待办分工”默认不再出现在总览，可以用“添加模块”加回来。",
+        "“需要回顾”现在提醒的是进行中但没有未完成待办的项目，不再是没有下一步的项目。",
+        "数据格式变了。这个版本第一次读你的项目时会自动转换：原来的下一步变成排第一的待办，原来的每条卡点变成一条挡路的待办。原文件会留在数据文件夹里，名字是 projects.backup-<日期>.json。",
+        "每日简报的提示词随格式一起改了，请把新的提示词给你的 agent。简报开头先说焦点项目的下一步和卡在你手里的事；agent 会维护待办的顺序，但不会改项目的先后。"
+      ]
+    },
+    {
       "version": "0.3.0",
       "changes": [
         "自由放置：模块可以拖到任意一列。模块会自动往上靠，所以两个模块只要所在的列不重叠就会并排。",
@@ -108,6 +138,21 @@
     }
   ],
   "zh-TW": [
+    {
+      "version": "0.4.0",
+      "changes": [
+        "每個專案現在只有一個有順序的待辦清單。排在最前面的、你或 agent 能辦的那筆未完成待辦就是下一步，不用再另外維護一個下一步。",
+        "待辦可以由你辦、由 agent 辦，或者由外部辦：要等別人的事，例如平台審核。",
+        "卡點現在就是被標為擋路的待辦。總覽新增「卡點」模組，依在等誰分組，等你的排最前；看板卡片上會標出「卡住 · 等你」。卡住的專案仍然算進行中。",
+        "「現在最該做的」分成兩欄：每個進行中專案裡你該辦的第一件事，和可以交給 agent 的第一件事。",
+        "在看板的進行中一欄拖曳卡片，可以排進行中專案的先後。排第一的是焦點，「現在最該做的」和「卡點」都依這個先後排。",
+        "執行 serve.py 時，可以在專案詳情裡新增待辦、拖曳待辦調整順序、把待辦標為擋路。能拖曳的地方都有上移、下移按鈕，不用滑鼠也能調。",
+        "「一眼看全」只統計進行中的專案，並顯示卡點數。沒推送的提交和沒提交的檔案移到了儲存庫頁。「待辦分工」預設不再出現在總覽，可以用「新增模組」加回來。",
+        "「需要回顧」現在提醒的是進行中但沒有未完成待辦的專案，不再是沒有下一步的專案。",
+        "資料格式變了。這個版本第一次讀你的專案時會自動轉換：原來的下一步變成排第一的待辦，原來的每筆卡點變成一筆擋路的待辦。原檔案會留在資料資料夾裡，名稱是 projects.backup-<日期>.json。",
+        "每日簡報的提示詞隨格式一起改了，請把新的提示詞交給你的 agent。簡報開頭先說焦點專案的下一步和卡在你手裡的事；agent 會維護待辦的順序，但不會改專案的先後。"
+      ]
+    },
     {
       "version": "0.3.0",
       "changes": [
