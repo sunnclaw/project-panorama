@@ -9,6 +9,7 @@
 """
 import argparse
 import datetime
+import itertools
 import json
 import os
 import pathlib
@@ -52,7 +53,8 @@ SCAN_WORKERS = 16  # 同时扫描的仓库数；线程只是等 git 子进程，
 #   milestones  [{ "name": "...", "done": false }]，第一个没完成的就是当前阶段
 #   todos       [{ "text": "...", "who": "you" | "agent" | "external", "done": false, "blocking": true }]，有顺序：
 #               列表里的先后就是待办的先后，第一条没完成、且不是外部办的就是下一步（见 docs/adr/0004）。
-#               "external" 是要等别人的事；blocking 可以不写，写 true 表示挡路：没完成的挡路待办就是卡点（见 docs/adr/0005）。
+#               "external" 是要等别人的事；blocking 可以不写，也可以写 true / false / null，只有 true 表示挡路：
+#               没完成的挡路待办就是卡点（见 docs/adr/0005）。
 #               旧数据里的 "claude" 仍然接受，等同 "agent"
 #
 # events.jsonl  事件，一行一个 JSON 对象，只追加、不修改：
@@ -66,7 +68,8 @@ SCAN_WORKERS = 16  # 同时扫描的仓库数；线程只是等 git 子进程，
 DATA_DIR = "~/.project-panorama"
 SETTINGS, PROJECTS, EVENTS, PAGE = "settings.json", "projects.json", "events.jsonl", "index.html"
 STATUSES = ("idea", "active", "paused", "done", "dropped")
-WHO = ("you", "agent", "external", "claude")  # "claude" 是 v0.2.2 及之前的写法，继续接受
+WHO_WRITTEN = ("you", "agent", "external")  # 页面和 agent 现在写的
+WHO = (*WHO_WRITTEN, "claude")  # 读的时候还接受 "claude"：v0.2.2 及之前的写法
 MAX_STALLED_DAYS = 36500  # 再大 today - timedelta 会越过公元 1 年，derive() 崩；页面从数据里的 maxStalledDays 读
 LANGUAGES = tuple(json.loads((HERE / "strings.json").read_text(encoding="utf-8")))  # 文案表里有的语言就是支持的语言
 DEFAULT_SETTINGS = {
@@ -206,8 +209,15 @@ def read_project(pid, raw):
     return p
 
 
+def find_open(items, text, key="text"):
+    """第一条没完成、去掉首尾空白后文字（key 这个字段）是 text 的条目的序号；text 为空或找不到返回 None。
+    待办和里程碑都按文字认，不按序号：agent 同时增删了条目，序号会错位。"""
+    return next((i for i, it in enumerate(items) if not it["done"] and it[key].strip() == text), None) if text else None
+
+
 def migrate_project(pid, p):
-    """v0.3 及之前的项目换成新格式，p 已经过 read_project 校验。文字相同只和没完成的待办比。
+    """v0.3 及之前的项目换成新格式。p 的 todos 要已经是合法的形状：来自 read_project，或者 import_notes 规整过的（它不经过 read_project）。
+    文字相同只和没完成的待办比。
     nextStep 有内容就变成排第一的待办（由你办）；和某条待办文字完全相同时不重复添加，只把那一条挪到最前。
     blockers 里每条变成挡路的待办（由你办），排在原有待办之后；文字完全相同时只给那一条加上挡路标记。"""
     if "nextStep" not in p and "blockers" not in p:
@@ -218,12 +228,11 @@ def migrate_project(pid, p):
     if not is_str_list(blockers):
         raise ValueError(f"{PROJECTS}：项目 {pid} 的 blockers 是 {blockers!r}，必须是字符串的列表（这个字段已经取消，删掉它也行）")
     todos = list(p["todos"])
-    same = lambda text: next((i for i, t in enumerate(todos) if not t["done"] and t["text"].strip() == text), None)
     if step.strip():
-        i = same(step.strip())
+        i = find_open(todos, step.strip())
         todos.insert(0, {"text": step.strip(), "who": "you", "done": False} if i is None else todos.pop(i))
     for text in filter(None, (b.strip() for b in blockers)):
-        i = same(text)
+        i = find_open(todos, text)
         if i is None:
             todos.append({"text": text, "who": "you", "done": False, "blocking": True})
         else:
@@ -233,15 +242,16 @@ def migrate_project(pid, p):
 
 def load_data(data_dir):
     """读回 (设置, 项目, 事件)。缺的字段用默认值补，格式不对抛 ValueError；事件里解析不了的行跳过并提示。
-    项目还是旧格式时转换一次并写回，写回之前把原文件另存为 projects.backup-<日期>.json。"""
+    项目还是旧格式时转换一次并写回，写回之前把原文件另存为 projects.backup-<日期>.json；
+    同一天又转了一次（比如 agent 又写回旧格式）就存成 projects.backup-<日期>-2.json、-3……，已有的备份不动。"""
     settings = read_settings(json.loads((data_dir / SETTINGS).read_text(encoding="utf-8")))
     text = (data_dir / PROJECTS).read_text(encoding="utf-8")
     projects = {pid: read_project(pid, p) for pid, p in json.loads(text).items()}
     migrated = {pid: migrate_project(pid, p) for pid, p in projects.items()}
     if migrated != projects:
-        backup = data_dir / f"projects.backup-{datetime.date.today().isoformat()}.json"
-        if not backup.exists():  # 同一天转了两次（比如 agent 又写回旧格式）：留着最早的那份
-            write_atomic(backup, text)
+        stem = f"projects.backup-{datetime.date.today().isoformat()}"
+        names = (f"{stem}-{n}.json" if n > 1 else f"{stem}.json" for n in itertools.count(1))
+        write_atomic(next(p for p in map(data_dir.joinpath, names) if not p.exists()), text)
         save_projects(data_dir, migrated)
         projects = migrated
     events = []
@@ -421,7 +431,7 @@ def derive(settings, projects, events, stats, today):
         blocking = [t for t in todo if t.get("blocking")] if is_active else []  # 没完成的挡路待办就是卡点
         derived[pid] = {
             "stage": next((m["name"] for m in p["milestones"] if not m.get("done")), None),
-            "nextStep": next((t for t in p["todos"] if not t["done"] and t["who"] != "external"), None),  # 等外部的事不算下一步
+            "nextStep": next((t for t in todo if t["who"] != "external"), None),  # 等外部的事不算下一步
             "waitingOn": [who for who in blockers if any(t["who"] == who for t in blocking)],  # 不为空就是卡住；卡住的仍然是进行中
             "latestEvent": latest.get(pid),
             # 最后活动（提交，或普通文件夹的修改日期）和最近一条事件都早于期限才算停滞；两样都没有也算

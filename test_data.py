@@ -165,6 +165,17 @@ class DataFolderTest(unittest.TestCase):
         self.assertEqual((self.data / "projects.json").read_text(encoding="utf-8"), text)
         self.assertEqual(len(self.backups()), 1)
 
+    def test_a_second_migration_on_the_same_day_keeps_both_originals(self):
+        first = self.write_projects({"a": {"nextStep": "定价"}})
+        collect.load_data(self.data)
+        [early] = self.backups()
+        later = []
+        for step in ("写文案", "拍照"):  # 比如 agent 又写回了旧格式；同一秒里两次也不能互相盖掉
+            later.append(self.write_projects({"a": {"nextStep": step}}))
+            collect.load_data(self.data)
+        self.assertEqual(early.read_text(encoding="utf-8"), first)  # 最早的那份原样留着
+        self.assertEqual(sorted(b.read_text(encoding="utf-8") for b in self.backups() if b != early), sorted(later))
+
     def test_next_step_not_a_string_is_rejected_and_nothing_is_written(self):
         for bad in (1, ["x"], {"text": "x"}):
             with self.subTest(nextStep=bad):

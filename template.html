@@ -411,7 +411,7 @@ function orderCtl(name, keys, i, move) {
   grip.addEventListener('pointerdown', e => {
     if (e.button) return;
     e.preventDefault(); // 拖的时候不选中文字
-    const row = grip.closest('[data-key]'), list = row.parentNode;
+    const row = grip.closest('[data-key]'), list = row.parentNode, home = row.nextElementSibling;
     let moved = false;
     const drag = ev => {
       if (!moved && Math.abs(ev.clientY - e.clientY) < 5) return;
@@ -420,9 +420,10 @@ function orderCtl(name, keys, i, move) {
       const after = [...list.children].find(c => c !== row && c.dataset.key != null && ev.clientY < c.getBoundingClientRect().top + c.offsetHeight / 2) || null;
       if (after !== row.nextElementSibling) list.insertBefore(row, after);
     };
-    const drop = () => {
+    const drop = ev => {
       for (const ty of ['pointermove', 'pointerup', 'pointercancel']) document.removeEventListener(ty, ty === 'pointermove' ? drag : drop);
       row.classList.remove('moving');
+      if (ev.type === 'pointercancel') return list.insertBefore(row, home); // 拖到一半被系统取消：放回原处，不保存
       const before = row.nextElementSibling?.dataset.key ?? null;
       if (moved && before !== (keys[i + 1] ?? null)) move(before);
     };
@@ -520,11 +521,12 @@ mod('activity', 'overview', t('activity.title'), 12, () => {
 });
 
 mod('split', 'overview', t('split.title'), 6, () => {
-  const rows = tracked.filter(r => P[r.id].todos.length), max = Math.max(...rows.map(r => P[r.id].todos.length));
+  const open = r => P[r.id].todos.filter(x => x.who !== 'external'); // 等外部的不算在两边，行、总数和条的长度都按同一批算
+  const rows = tracked.filter(r => open(r).length), max = Math.max(...rows.map(r => open(r).length));
   return [
     el('div', { class: 'legend' }, el('span', {}, el('i', { style: 'background:var(--s2)' }), t('split.yours')), el('span', {}, el('i', { style: 'background:var(--s1)' }), t('split.agent'))),
     el('div', { class: 'rows' }, rows.map((r, i) => {
-      const td = P[r.id].todos.filter(x => x.who !== 'external'), you = td.filter(mine).length, ai = td.length - you; // 等外部的不算在两边
+      const td = open(r), you = td.filter(mine).length, ai = td.length - you;
       const stack = el('div', { class: 'stack growX', style: `--d:${i};width:${td.length / max * 100}%` }, el('i', { style: `flex:${you};background:var(--s2)` }), el('i', { style: `flex:${ai};background:var(--s1)` }));
       hover(stack, `${title(r)}\n${t('split.yours')}　${fmt(you)}\n${t('split.agent')}　${fmt(ai)}`);
       return [el('div', {}, title(r)), el('div', {}, stack), el('div', { class: 'sub' }, t('split.count', { you: fmt(you), ai: fmt(ai) }))];

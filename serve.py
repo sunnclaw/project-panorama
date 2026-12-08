@@ -10,7 +10,7 @@
 接口（每次请求都重新读数据文件，所以 agent 直接改文件也能马上看到）：
   GET  /            看板页面，可以编辑；重新扫描仓库
   GET  /api/state   完整状态：设置、项目、事件、扫描结果，和静态网页里的数据一样；重新扫描仓库
-  POST /api/action  执行一个操作，请求体是 JSON；成功返回 {"state": 完整状态}，失败返回 400 和 {"error": 错误代码}；请求体超过 1 MB 返回 413
+  POST /api/action  执行一个操作，请求体是 JSON；成功返回 {"state": 完整状态}，失败返回 400 和 {"error": 错误代码}（去掉的 setNextStep、nextStepDone 是 nextStepRemoved）；请求体超过 1 MB 返回 413
                     操作有：settings、statusChange、decision、todoDone、milestoneDone、todoAdd、todoMove、todoBlocking、projectOrder，格式见各自的函数
                     扫描结果用上次的：操作只改项目和事件，不用每点一下都等几秒扫描；改了扫描的文件夹或账号时才重新扫描
   POST /api/check-updates  检查更新，请求体 {"auto": 可选布尔}；返回和 /api/action 一样。联网失败也是 200，结果里 ok 为 false
@@ -81,21 +81,16 @@ def status_change(data_dir, action):
 
 def check_off(field, key, event_type):
     """勾掉一项：{"type": ..., "project": id, "text": 这一项的文字, "reason": 可选}。
-    按文字认第一个没完成的那项，不按序号：agent 同时增删了条目，序号会错位。"""
+    按文字认第一个没完成的那项（collect.find_open）。"""
     def act(data_dir, action):
         projects, pid, text, reason = read_project_action(data_dir, action, "text", "reason")
         items = projects[pid][field]
-        i = next((i for i, it in enumerate(items) if not it.get("done") and str(it.get(key, "")).strip() == text), None)
-        if not text or i is None:
+        i = collect.find_open(items, text, key)
+        if i is None:
             raise ActionError("unknownItem")
         save(data_dir, projects, pid, **{field: [*items[:i], {**items[i], "done": True}, *items[i + 1:]]})
         record(data_dir, pid, event_type, reason, text=text)
     return act
-
-
-def find_todo(todos, text):
-    """文字是 text 的第一条没完成的待办的序号，没有就是 None。和勾掉一样按文字认。"""
-    return next((i for i, t in enumerate(todos) if not t["done"] and t["text"].strip() == text), None) if text else None
 
 
 def is_blocking(action, default):
@@ -110,11 +105,11 @@ def todo_add(data_dir, action):
     文字不能为空，也不能和这个项目里没完成的待办相同。不产生事件。"""
     projects, pid, text = read_project_action(data_dir, action, "text")
     todos, blocking = projects[pid]["todos"], is_blocking(action, False)
-    if action.get("who") not in collect.WHO[:3]:  # 不收旧写法 "claude"
+    if action.get("who") not in collect.WHO_WRITTEN:  # 不收旧写法 "claude"
         raise ActionError("badWho")
     if not text:
         raise ActionError("emptyText")
-    if find_todo(todos, text) is not None:
+    if collect.find_open(todos, text) is not None:
         raise ActionError("duplicateTodo")
     save(data_dir, projects, pid, todos=[*todos, {"text": text, "who": action["who"], "done": False, **({"blocking": True} if blocking else {})}])
 
@@ -123,11 +118,11 @@ def todo_move(data_dir, action):
     """调整待办的顺序：{"type": "todoMove", "project": id, "text": 要移的那条, "before": 移到这一条之前；不写就移到最后}。不产生事件。"""
     projects, pid, text, before = read_project_action(data_dir, action, "text", "before")
     todos = list(projects[pid]["todos"])
-    i = find_todo(todos, text)
-    if i is None or before and (before == text or find_todo(todos, before) is None):
+    i = collect.find_open(todos, text)
+    if i is None or before and (before == text or collect.find_open(todos, before) is None):
         raise ActionError("unknownItem")
     moved = todos.pop(i)
-    todos.insert(find_todo(todos, before) if before else len(todos), moved)
+    todos.insert(collect.find_open(todos, before) if before else len(todos), moved)
     save(data_dir, projects, pid, todos=todos)
 
 
@@ -135,21 +130,23 @@ def todo_blocking(data_dir, action):
     """设置一条待办是否挡路：{"type": "todoBlocking", "project": id, "text": 文字, "blocking": 布尔}。不产生事件。"""
     projects, pid, text = read_project_action(data_dir, action, "text")
     todos, blocking = projects[pid]["todos"], is_blocking(action, None)
-    i = find_todo(todos, text)
+    i = collect.find_open(todos, text)
     if i is None:
         raise ActionError("unknownItem")
     save(data_dir, projects, pid, todos=[*todos[:i], {**todos[i], "blocking": blocking}, *todos[i + 1:]])
 
 
 def project_order(data_dir, action):
-    """设置进行中项目的先后：{"type": "projectOrder", "order": [项目 id, ...]}，排第一的是焦点。只接受现有项目的 id。不产生事件。"""
+    """设置进行中项目的先后：{"type": "projectOrder", "order": [项目 id, ...]}，排第一的是焦点。只接受现有项目的 id；
+    存下来的只有进行中的项目，重复的留第一次出现的。不产生事件。"""
     settings, projects, _ = collect.load_data(data_dir)
     order = action.get("order")
     if not collect.is_str_list(order):
         raise ActionError("badRequest")
     if not set(order) <= set(projects):
         raise ActionError("unknownProject")
-    collect.save_settings(data_dir, {**settings, "activeOrder": order})
+    active = [pid for pid in dict.fromkeys(order) if projects[pid]["status"] == "active"]
+    collect.save_settings(data_dir, {**settings, "activeOrder": active})
 
 
 def decision(data_dir, action):
@@ -238,7 +235,8 @@ ACTIONS = {
     "todoAdd": todo_add, "todoMove": todo_move, "todoBlocking": todo_blocking, "projectOrder": project_order,
     "todoDone": check_off("todos", "text", "todoDone"), "milestoneDone": check_off("milestones", "name", "milestoneDone"),
 }
-LOCK = threading.Lock()  # 同一个服务里的写入一个一个来；和 agent 同时写时按“后写的覆盖先写的”
+REMOVED = ("setNextStep", "nextStepDone")  # v0.4 去掉的操作：旧页面或旧脚本发来时说清楚原因
+LOCK = threading.Lock()  # 同一个服务里的读写一个一个来（读也可能写回：旧格式转换）；和 agent 同时写时按“后写的覆盖先写的”
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -270,7 +268,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, {"error": "notFound"})
         try:
             # 打开、刷新页面都重新扫描；只有换语言后的重新加载带 ?cached，沿用上次的结果，不用再等一次扫描
-            state = self.server.state(rescan=urllib.parse.urlsplit(self.path).query != "cached")
+            with LOCK:
+                state = self.server.state(rescan=urllib.parse.urlsplit(self.path).query != "cached")
         except Exception as e:  # 数据文件坏了（比如手改出错）：和 do_POST 一样告诉页面，服务继续跑
             self.log_error("读取数据失败：%r", e)
             if path == "/api/state":
@@ -307,6 +306,8 @@ class Handler(BaseHTTPRequestHandler):
                 run = lambda data_dir, _: save_check(data_dir, result)
             elif action.get("type") in ACTIONS:
                 run = ACTIONS[action["type"]]
+            elif action.get("type") in REMOVED:
+                raise ActionError("nextStepRemoved")
             else:
                 raise ActionError("badRequest")
             with LOCK:

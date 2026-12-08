@@ -105,6 +105,9 @@ class NextStepTest(unittest.TestCase):
     def test_is_the_first_todo_in_the_list(self):
         self.assertEqual(self.next_step(["定价", "写文案", "提交审核"]), todo("定价"))
 
+    def test_legacy_claude_is_given_as_agent(self):
+        self.assertEqual(self.next_step([todo("写文案", "claude")])["who"], "agent")
+
     def test_skips_todos_that_are_done(self):
         self.assertEqual(self.next_step([todo("定价", done=True), todo("写文案", "agent"), "提交审核"]), todo("写文案", "agent"))
 

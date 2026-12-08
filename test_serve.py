@@ -132,7 +132,7 @@ class ServerTest(unittest.TestCase):
         before = self.files()
         for action in ({"type": "setNextStep", "project": "moss", "text": "写登录页"}, {"type": "nextStepDone", "project": "moss"}):
             with self.subTest(action=action):
-                self.assertEqual(self.request("/api/action", action), (400, {"error": "badRequest"}))
+                self.assertEqual(self.request("/api/action", action), (400, {"error": "nextStepRemoved"}))  # 有专门的提示：下一步现在是排第一的待办
         self.assertEqual(self.files(), before)
 
     def test_old_next_step_done_events_are_still_served(self):
@@ -277,6 +277,12 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.request("/api/state")[1]["activeOrder"], ["reed", "moss"])  # 刷新后保留
         self.assertEqual(self.events(), [])
 
+    def test_project_order_saves_only_active_projects_once_each(self):
+        self.three_projects()
+        _, body = self.request("/api/action", {"type": "projectOrder", "order": ["reed", "fern", "reed", "moss", "moss"]})  # fern 是暂停的
+        self.assertEqual(self.settings_file()["activeOrder"], ["reed", "moss"])
+        self.assertEqual(body["state"]["activeOrder"], ["reed", "moss"])
+
     def test_project_order_only_takes_existing_projects(self):
         self.three_projects()
         before = (self.data / "settings.json").read_bytes()
@@ -314,6 +320,15 @@ class ServerTest(unittest.TestCase):
         _, body = self.request("/api/action", {"type": "decision", "project": "moss", "text": "x"})
         self.assertEqual(body["state"]["repos"], [])  # 写操作不重新扫描仓库，点一下不用等几秒
         self.assertEqual([r["name"] for r in self.request("/api/state")[1]["repos"]], ["late"])
+
+    def test_page_load_waits_for_a_write_in_progress(self):
+        """读数据时可能写回（旧格式转换），所以打开页面也要等正在进行的写入。"""
+        done = threading.Event()
+        with serve.LOCK:
+            reader = threading.Thread(target=lambda: (self.request("/api/state"), done.set()), daemon=True)
+            reader.start()
+            self.assertFalse(done.wait(0.5))
+        self.assertTrue(done.wait(10))
 
     def test_page_reload_after_language_change_reuses_the_last_scan(self):
         self.request("/api/state")
