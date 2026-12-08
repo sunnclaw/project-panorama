@@ -8,7 +8,7 @@
   python3 serve.py --update-url <地址>  检查更新时读的地址（测试用），也可以用环境变量 PANORAMA_UPDATE_URL
 
 接口（每次请求都重新读数据文件，所以 agent 直接改文件也能马上看到）：
-  GET  /            看板页面，可以编辑；重新扫描仓库
+  GET  /            看板页面，可以编辑；用上次的扫描结果马上回（数据里带 stale），页面随后自己请求 /api/state 拿新的
   GET  /api/state   完整状态：设置、项目、事件、扫描结果，和静态网页里的数据一样；重新扫描仓库
   POST /api/action  执行一个操作，请求体是 JSON；成功返回 {"state": 完整状态}，失败返回 400 和 {"error": 错误代码}（去掉的 setNextStep、nextStepDone 是 nextStepRemoved）；请求体超过 1 MB 返回 413
                     操作有：settings、statusChange、decision、todoDone、milestoneDone、todoAdd、todoMove、todoBlocking、projectOrder，格式见各自的函数
@@ -267,9 +267,12 @@ class Handler(BaseHTTPRequestHandler):
         if path not in ("/api/state", "/"):
             return self.send(404, {"error": "notFound"})
         try:
-            # 打开、刷新页面都重新扫描；只有换语言后的重新加载带 ?cached，沿用上次的结果，不用再等一次扫描
+            # 页面用上次的扫描结果马上回，不等扫描（约半秒）；页面看到 stale 会自己再请求 /api/state，那一次才重新扫描。
+            # 换语言后的重新加载带 ?cached：两边都不用再扫
+            cached = urllib.parse.urlsplit(self.path).query == "cached"
             with LOCK:
-                state = self.server.state(rescan=urllib.parse.urlsplit(self.path).query != "cached")
+                stale = path == "/" and not cached and self.server.repos is not None
+                state = self.server.state(rescan=path == "/api/state" and not cached)
         except Exception as e:  # 数据文件坏了（比如手改出错）：和 do_POST 一样告诉页面，服务继续跑
             self.log_error("读取数据失败：%r", e)
             if path == "/api/state":
@@ -278,7 +281,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/state":
             self.send(200, state)
         else:
-            self.send(200, collect.render({**state, "served": True}), "text/html; charset=utf-8")  # served：页面据此打开编辑功能
+            self.send(200, collect.render({**state, "served": True, "stale": stale}), "text/html; charset=utf-8")  # served：页面据此打开编辑功能
 
     def do_POST(self):
         if self.refuse_foreign_host():

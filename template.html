@@ -1191,11 +1191,17 @@ function tour() {
 // 读不了 localStorage（比如沙盒里）就不自动弹，免得每次打开都弹
 try { if (!localStorage.getItem(TOUR_KEY)) tour(); } catch {}
 // 由服务打开时，请它按需自动检查更新：关了自动检查或今天查过就不联网。查到新结果时只重画“更新”模块，不动别的模块里正在填、还没保存的表单
+// 服务为了秒开，给的是上次扫描的仓库数字（stale）：这里再要一份新的，有变化才悄悄换上。
+// 正在拖动或打字时不换，免得打断：服务已经记下新的扫描结果，下一次操作或刷新就会带回来
+if (D.stale) fetch('/api/state').then(r => r.ok ? r.json() : null).then(fresh => {
+  const bare = s => JSON.stringify({ ...s, generated: 0, served: 0, stale: 0 });
+  if (!fresh || bare(fresh) === bare(D) || document.body.classList.contains('lifting') || document.activeElement?.matches('input, textarea, select')) return;
+  load({ ...fresh, served: true }); refresh();
+}).catch(() => {});
 if (D.served) fetch('/api/check-updates', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"auto":true}' })
   .then(r => r.json()).then(b => {
     if (!b.state || JSON.stringify(b.state.settings.lastUpdateCheck) === JSON.stringify(D.settings.lastUpdateCheck)) return;
     load({ ...b.state, served: true });
-    if (action.type === 'statusChange' && action.status === 'done') celebrate();
     redrawUpdates();
   }).catch(() => {}); // 连不上本地服务时其他操作会报错，这里不用再提示
 store.load().then(s => s || !window.claude ? s : new Promise(r => setTimeout(r, 1500)).then(() => store.load())).then(saved => { // artifact 的存储刚打开时可能还没连上，再试一次

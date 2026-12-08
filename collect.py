@@ -179,6 +179,8 @@ TODO = {"text": lambda v: isinstance(v, str), "who": lambda v: v in WHO, "done":
 
 def read_settings(raw):
     """校验 settings.json 的内容，补上缺的键；上次检查更新的下载链接不是 https 就换成 None。"""
+    if not isinstance(raw, dict):  # 手改成了列表或一句话：说清楚哪里不对，而不是报一个 TypeError
+        raise ValueError(f"{SETTINGS}：内容是 {raw!r:.80}，必须是一个 {{...}} 对象")
     settings = {**DEFAULT_SETTINGS, **raw}
     for key in ("activeLimit", "stalledDays"):
         if type(settings[key]) is not int or settings[key] < 0:  # type() 而不是 isinstance：true/false 不算数字
@@ -196,6 +198,8 @@ def read_settings(raw):
 
 def read_project(pid, raw):
     """校验 projects.json 里的一个项目，补上缺的字段。"""
+    if not isinstance(raw, dict):
+        raise ValueError(f"{PROJECTS}：项目 {pid} 是 {raw!r:.80}，必须是一个 {{...}} 对象")
     p = {"title": pid, **DEFAULT_PROJECT, **raw}
     rules = [
         ("status", p["status"] in STATUSES, f"只能是 {' / '.join(STATUSES)}"),
@@ -246,7 +250,10 @@ def load_data(data_dir):
     同一天又转了一次（比如 agent 又写回旧格式）就存成 projects.backup-<日期>-2.json、-3……，已有的备份不动。"""
     settings = read_settings(json.loads((data_dir / SETTINGS).read_text(encoding="utf-8")))
     text = (data_dir / PROJECTS).read_text(encoding="utf-8")
-    projects = {pid: read_project(pid, p) for pid, p in json.loads(text).items()}
+    raw = json.loads(text)
+    if not isinstance(raw, dict):
+        raise ValueError(f"{PROJECTS}：内容是 {raw!r:.80}，必须是 {{\"项目 id\": 项目}} 这样的对象")
+    projects = {pid: read_project(pid, p) for pid, p in raw.items()}
     migrated = {pid: migrate_project(pid, p) for pid, p in projects.items()}
     if migrated != projects:
         stem = f"projects.backup-{datetime.date.today().isoformat()}"
@@ -356,17 +363,21 @@ def scan(repo, count_commits=True):
     days = [(today - datetime.timedelta(d)).isoformat() for d in range(DAYS - 1, -1, -1)]
     dates = git(repo, "log", "--all", f"--since={DAYS}.days", "--format=%cd", "--date=short").split() if count_commits else []
     # 当前分支上、任何远端都没有的提交数；没有远端的仓库记为空
-    ahead = git(repo, "rev-list", "--count", "HEAD", "--not", "--remotes") if git(repo, "remote") else ""
+    # 每条 git 命令都要启动一个进程（约 8 毫秒），所以能一次问到的就不分两次问
+    # 一行是“名字<Tab>地址 (fetch)”，部分克隆的仓库后面还会跟 [blob:none] 这样的标记
+    remotes = dict(line.split(" (fetch)")[0].split("\t", 1) for line in git(repo, "remote", "-v").splitlines() if " (fetch)" in line)
+    last, _, subject = git(repo, "log", "-1", "--format=%cd%n%s", "--date=short").partition("\n")
+    ahead = git(repo, "rev-list", "--count", "HEAD", "--not", "--remotes") if remotes else ""
     # 整个 worktree 组（所有本地分支）里任何远端都没有的提交数，项目汇总用
     # shortcut: 分离 HEAD 上的提交不算，有人反馈再加上各 worktree 的 HEAD
     group_ahead = git(repo, "rev-list", "--count", "--branches", "--not", "--remotes") if ahead else ""
     return {
         "name": repo.name,
-        "owner": remote_owner(git(repo, "remote", "get-url", "origin")),
+        "owner": remote_owner(remotes.get("origin", "")),
         "path": str(repo).replace(str(pathlib.Path.home()), "~"),
         "branch": git(repo, "branch", "--show-current"),
-        "last": git(repo, "log", "-1", "--format=%cd", "--date=short") or None,
-        "lastSubject": git(repo, "log", "-1", "--format=%s"),
+        "last": last or None,
+        "lastSubject": subject,
         "dirty": len(git(repo, "status", "--porcelain").splitlines()),
         "ahead": int(ahead) if ahead else None,
         "groupAhead": int(group_ahead) if group_ahead else None,
@@ -515,8 +526,10 @@ def load_state(data_dir, imported=False, repos=None):
 
 def render(data):
     """把页面数据、文案表和更新记录填进模板，返回整页 HTML。都直接写进网页，单个文件就能打开（file:// 读不了旁边的 js 文件），不联网也能看更新记录。"""
-    payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
-    embed = lambda name: (HERE / name).read_text(encoding="utf-8").replace("</", "<\\/")
+    # 三份都是 JSON，< 只会出现在字符串里，全部写成 \u003c：只挡 </ 不够，文字里有 <!--<script> 时浏览器会把后面真正的 </script> 吞掉，整页空白
+    safe = lambda text: text.replace("<", "\\u003c")
+    payload = safe(json.dumps(data, ensure_ascii=False))
+    embed = lambda name: safe((HERE / name).read_text(encoding="utf-8"))
     template = (HERE / "template.html").read_text(encoding="utf-8")
     assert all(f"/*{k}*/null" in template for k in ("DATA", "STRINGS", "CHANGELOG"))
     return (template.replace("/*STRINGS*/null", embed("strings.json")).replace("/*CHANGELOG*/null", embed("changelog.json"))

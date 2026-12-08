@@ -43,7 +43,7 @@ class ServerTest(unittest.TestCase):
         collect.write_json(self.data / "settings.json", {**settings, "roots": [str(self.tmp / "code")]})  # 不扫真实的 ~/Documents
         collect.write_json(self.data / "projects.json", {"moss": {"title": "Moss", "status": "active"}})
         self.server = serve.make_server(self.data, 0)  # 0 = 系统挑一个空闲端口
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
@@ -335,7 +335,18 @@ class ServerTest(unittest.TestCase):
         (self.tmp / "code" / "late").mkdir()
         subprocess.run(["git", "init", "-q"], cwd=self.tmp / "code" / "late", check=True, capture_output=True)
         self.assertNotIn('"late"', self.request("/?cached")[1])  # 只换语言：不用再等一次扫描
-        self.assertIn('"late"', self.request("/")[1])  # 平常打开、手动刷新仍然重新扫描
+        self.assertIn('"stale": false', self.request("/?cached")[1])
+
+    def test_page_opens_on_the_last_scan_and_says_it_is_stale(self):
+        """打开页面不等扫描：先用上次的结果，标上 stale，页面再去 /api/state 拿新的。服务启动后的第一次没有上次，只能现扫。"""
+        self.assertIn('"stale": false', self.request("/")[1])
+        (self.tmp / "code" / "late").mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=self.tmp / "code" / "late", check=True, capture_output=True)
+        page = self.request("/")[1]
+        self.assertNotIn('"late"', page)
+        self.assertIn('"stale": true', page)
+        self.assertEqual([r["name"] for r in self.request("/api/state")[1]["repos"]], ["late"])
+        self.assertIn('"late"', self.request("/")[1])  # 下一次打开用的就是刚才那次扫描
 
     def test_invalid_actions_return_error_and_change_nothing(self):
         before = self.files()
@@ -401,7 +412,7 @@ class ServerTest(unittest.TestCase):
 
     def test_imported_notice_is_only_in_the_first_state(self):
         server = serve.make_server(self.data, 0, imported=True)  # 启动时刚导入了旧的 notes.json
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.base = f"http://127.0.0.1:{server.server_address[1]}"
@@ -519,7 +530,7 @@ class ServerTest(unittest.TestCase):
         fake = ThreadingHTTPServer(("127.0.0.1", 0), FakeReleases)
         fake.release = {"tag_name": tag, "body": body, "zipball_url": "https://example.com/v.zip", "html_url": "https://example.com/r"}
         fake.requests = []
-        threading.Thread(target=fake.serve_forever, daemon=True).start()
+        threading.Thread(target=fake.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(fake.server_close)
         self.addCleanup(fake.shutdown)
         self.server.update_url = f"http://127.0.0.1:{fake.server_address[1]}/repos/x/y/releases/latest"

@@ -81,7 +81,7 @@ To back up your data with history, make the data folder a git repo (`git init` i
 
 ### The local server
 
-`serve.py` uses only the Python standard library and listens on `127.0.0.1` only, so other machines on your network can't reach it. It re-reads the data files on every request, so changes your agent makes to the files show up on the next reload. This is a deliberate change from the earlier "no server" design: you can still just double-click the page, and the server is an optional process that adds editing ([ADR 0002](docs/adr/0002-local-server-for-editing.md)).
+`serve.py` uses only the Python standard library and listens on `127.0.0.1` only, so other machines on your network can't reach it. It re-reads the data files on every request, so changes your agent makes to the files show up on the next reload. The page opens at once with the repo numbers from the last scan, then scans again in the background and swaps in the new numbers when they differ. This is a deliberate change from the earlier "no server" design: you can still just double-click the page, and the server is an optional process that adds editing ([ADR 0002](docs/adr/0002-local-server-for-editing.md)).
 
 ## Let your agent keep it up to date
 
