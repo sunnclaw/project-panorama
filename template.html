@@ -403,7 +403,7 @@ async function change(action, key, ctl) {
 // 定下来以后调 move(排到哪一条之前的 key，null 是排到最后, 'row')
 // shortcut: 触屏上不能拖（整条可拖会挡住滚动），要支持时加长按
 function sortable(row, keys, i, move) {
-  row.classList.add('sortable'); row.tabIndex = 0; row.title = t('edit.drag');
+  row.classList.add('sortable'); row.tabIndex = 0; row.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown'); // 不加 title：它会盖掉这一条本身的文字
   row.addEventListener('keydown', e => {
     if (!e.altKey || e.target !== row) return;
     if (e.key === 'ArrowUp' && i > 0) { e.preventDefault(); move(keys[i - 1], 'row'); }
