@@ -221,7 +221,8 @@ class Handler(BaseHTTPRequestHandler):
         if path not in ("/api/state", "/"):
             return self.send(404, {"error": "notFound"})
         try:
-            state = self.server.state(rescan=True)
+            # 打开、刷新页面都重新扫描；只有换语言后的重新加载带 ?cached，沿用上次的结果，不用再等一次扫描
+            state = self.server.state(rescan=urllib.parse.urlsplit(self.path).query != "cached")
         except Exception as e:  # 数据文件坏了（比如手改出错）：和 do_POST 一样告诉页面，服务继续跑
             self.log_error("读取数据失败：%r", e)
             if path == "/api/state":

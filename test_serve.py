@@ -159,6 +159,13 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(body["state"]["repos"], [])  # 写操作不重新扫描仓库，点一下不用等几秒
         self.assertEqual([r["name"] for r in self.request("/api/state")[1]["repos"]], ["late"])
 
+    def test_page_reload_after_language_change_reuses_the_last_scan(self):
+        self.request("/api/state")
+        (self.tmp / "code" / "late").mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=self.tmp / "code" / "late", check=True, capture_output=True)
+        self.assertNotIn('"late"', self.request("/?cached")[1])  # 只换语言：不用再等一次扫描
+        self.assertIn('"late"', self.request("/")[1])  # 平常打开、手动刷新仍然重新扫描
+
     def test_invalid_actions_return_error_and_change_nothing(self):
         before = self.files()
         for body, code in [

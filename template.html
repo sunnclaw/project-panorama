@@ -174,7 +174,9 @@ ol.timeline time { color: var(--text-2); font-size: 13px; margin-right: 8px; fon
 // 页面数据。本地服务每次操作成功后返回新的完整状态，由 load() 换上，再 mount() 重画当前页
 let D, P, tracked, todos, EVENTS;
 // 界面文字全在 strings.json（en / zh-CN / zh-TW 键名相同）。先看设置里的语言，空的就按浏览器首选语言选，不是这三种就用 English
-// 换语言要重新加载页面：模块标题、状态名这些在脚本开头就按 LANG 定好了
+// 换语言要重新加载页面：模块标题、状态名这些在脚本开头就按 LANG 定好了。
+// 重新加载时带 ?cached，服务就不再扫描一遍仓库；加载完把它从地址栏去掉，之后手动刷新照常重新扫描
+if (location.search === '?cached') history.replaceState(null, '', location.pathname + location.hash);
 const browserLang = l => /^zh-(tw|hk|mo|hant)\b/i.test(l) ? 'zh-TW' : /^zh\b/i.test(l) ? 'zh-CN' : 'en';
 const LANG = Object.hasOwn(window.STRINGS, window.DATA.settings.language) ? window.DATA.settings.language : browserLang(navigator.language || '');
 const t = (key, vars = {}) => window.STRINGS[LANG][key].replace(/\{(\w+)\}/g, (_, k) => vars[k]);
@@ -497,7 +499,7 @@ mod('settings', 'settings', t('settings.title'), 12, () => {
   if (!D.served) return [el('div', { class: 'sub' }, t('settings.readonly')), el('fieldset', { class: 'edit', disabled: '' }, fields)];
   return editForm(fields, t('settings.save'), () => ({ type: 'settings', boardName: name.value, language: lang.value,
     activeLimit: Number(limit.value), stalledDays: Number(days.value), roots: lines(roots.value), owners: lines(owners.value) }),
-  () => lang.value !== s.language ? location.reload() : firstRun && D.settings.roots.length ? go('overview') : say(t('settings.saved'))); // 第一次填好文件夹、扫描完就去总览
+  () => lang.value !== s.language ? location.replace('/?cached' + location.hash) : firstRun && D.settings.roots.length ? go('overview') : say(t('settings.saved'))); // 第一次填好文件夹、扫描完就去总览
 });
 
 // ---------- 版本和更新 ----------
