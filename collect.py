@@ -17,12 +17,14 @@ import re
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 HERE = pathlib.Path(__file__).parent
 VERSION = "0.2.0"  # 语义化版本；发版时和 changelog.json 最上面那条一起改，再打 tag v<版本号>
 DAYS = 30
 DEPTH = 2  # roots 下面往里找几层仓库
 SKIP_DIRS = {"node_modules", "venv", "__pycache__"}
+SCAN_WORKERS = 16  # 同时扫描的仓库数；线程只是等 git 子进程，不占 CPU
 
 
 # ---------- 数据文件夹（默认 ~/.project-panorama/，--data 可换；见 docs/adr/0001） ----------
@@ -241,14 +243,13 @@ def find_repos(folder, depth=DEPTH):
 
 
 def collect(roots):
-    """扫描所有 roots。同一个仓库的多个 worktree 共用提交记录，只在第一个上计提交数，免得图表重复计算。"""
-    seen = set()
-    repos = []
-    for repo in (r for root in roots if root.is_dir() for r in find_repos(root)):
-        common = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir") or str(repo)
-        repos.append({**scan(repo, count_commits=common not in seen), "gitDir": common})
-        seen.add(common)
-    return repos
+    """扫描所有 roots。同一个仓库的多个 worktree 共用提交记录，只在第一个上计提交数，免得图表重复计算。
+    耗时几乎全在启动 git 子进程上，所以多个仓库同时扫；结果顺序和串行扫描一样。"""
+    found = [r for root in roots if root.is_dir() for r in find_repos(root)]
+    with ThreadPoolExecutor(SCAN_WORKERS) as pool:
+        commons = list(pool.map(lambda repo: git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir") or str(repo), found))
+        firsts = [commons.index(c) == i for i, c in enumerate(commons)]  # 每组 worktree 里排在最前的那个计提交数
+        return [{**s, "gitDir": c} for s, c in zip(pool.map(scan, found, firsts), commons)]
 
 
 def same_path(p):

@@ -33,6 +33,23 @@ class ScanTest(unittest.TestCase):
             self.assertEqual(set(repos), {"app", "app-wt", "inner"})
             self.assertEqual(sum(repos["app"]["daily"]) + sum(repos["app-wt"]["daily"]), 1)
 
+    def test_many_repos_keep_their_order_and_the_first_worktree_counts_commits(self):
+        """多个仓库同时扫描时，结果仍按找到的顺序排，同组 worktree 仍由排在前面的那个计提交数。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            names = [f"r{i:02}" for i in range(20)]
+            for n in names:
+                (root / n).mkdir()
+                sh(root / n, "init", "-q")
+                sh(root / n, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", n)
+            sh(root / "r00", "worktree", "add", "-q", str(root / "r00-wt"), "-b", "wt")
+
+            repos = collect.collect([root])
+
+            self.assertEqual([r["name"] for r in repos], ["r00", "r00-wt", *names[1:]])
+            self.assertEqual([sum(r["daily"]) for r in repos], [1, 0, *[1] * 19])
+            self.assertEqual([r["lastSubject"] for r in repos], ["r00", "r00", *names[1:]])
+
     def test_remote_owner(self):
         self.assertEqual(collect.remote_owner("https://github.com/sunnclaw/cat.git"), "sunnclaw")
         self.assertEqual(collect.remote_owner("git@github.com:DIYgod/pinky.git"), "DIYgod")
