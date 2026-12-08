@@ -8,7 +8,7 @@ On Windows, set `PYTHONIOENCODING=utf-8` before running the scripts so that path
 
 ## 1. Install
 
-1. Clone the repository into a folder the user keeps tools in, for example `~/project-panorama`: `git clone https://github.com/sunnclaw/project-panorama.git`. If the user already has a copy, `git pull` in it instead.
+1. Clone the repository into a folder the user keeps tools in, for example `~/project-panorama`: `git clone https://github.com/sunsunosamu/project-panorama.git`. If the user already has a copy, `git pull` in it instead.
 2. Check `python3 --version` (or `python --version`) is 3.9 or newer and `git --version` works. If not, tell the user what is missing and stop.
 3. From the code folder, run `python3 collect.py` once. It creates the data folder with default settings. It prints a line with zero repos: that is expected, there are no folders to scan yet.
 

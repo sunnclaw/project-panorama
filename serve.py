@@ -35,7 +35,7 @@ import collect
 
 HOST = "127.0.0.1"
 PORT = 8765
-UPDATE_URL = "https://api.github.com/repos/sunnclaw/project-panorama/releases/latest"
+UPDATE_URL = "https://api.github.com/repos/sunsunosamu/project-panorama/releases/latest"
 UPDATE_URL_ENV = "PANORAMA_UPDATE_URL"
 UPDATE_TIMEOUT = 5  # 秒；断网时页面上的“检查中”不要等太久
 MAX_BODY = 1 << 20  # 请求体上限 1 MB；页面发的操作只有几百字节

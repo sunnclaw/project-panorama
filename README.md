@@ -41,13 +41,13 @@ Then open `demo.html` in your browser. The demo uses made-up projects, events an
 
 Tell your coding agent:
 
-> Install and start https://github.com/sunnclaw/project-panorama
+> Install and start https://github.com/sunsunosamu/project-panorama
 
 It follows [docs/agent-guide.md](docs/agent-guide.md): it downloads the code, finds the folders where your repos live and your accounts, creates a project for each repo you work on (active if it had commits in the last 30 days, paused otherwise), starts the local server and opens the dashboard. A short tour shows you around and says what it set up. It also asks once whether you want the daily pass. Anything it got wrong you fix on the page.
 
 ### By hand
 
-1. Get the code: `git clone https://github.com/sunnclaw/project-panorama.git`, or download the zip of the latest release.
+1. Get the code: `git clone https://github.com/sunsunosamu/project-panorama.git`, or download the zip of the latest release.
 2. Start the local server:
 
    ```bash

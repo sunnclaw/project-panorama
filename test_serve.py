@@ -758,7 +758,7 @@ class ServerTest(unittest.TestCase):
         with mock.patch.dict("os.environ", clear=True):
             s = serve.make_server(self.data, 0)
             s.server_close()
-            self.assertEqual(s.update_url, "https://api.github.com/repos/sunnclaw/project-panorama/releases/latest")
+            self.assertEqual(s.update_url, "https://api.github.com/repos/sunsunosamu/project-panorama/releases/latest")
 
     def test_invalid_check_requests_are_rejected(self):
         before = (self.data / "settings.json").read_bytes()

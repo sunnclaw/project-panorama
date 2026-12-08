@@ -3,7 +3,7 @@
     {
       "version": "0.5.0",
       "changes": [
-        "Your agent sets it up. Tell any coding agent \"Install and start https://github.com/sunnclaw/project-panorama\": it follows the new docs/agent-guide.md, fills in the folders to scan and your accounts, creates a project for each repo you work on (active if it had commits in the last 30 days, paused otherwise) and opens the board. No empty board, no settings page first.",
+        "Your agent sets it up. Tell any coding agent \"Install and start https://github.com/sunsunosamu/project-panorama\": it follows the new docs/agent-guide.md, fills in the folders to scan and your accounts, creates a project for each repo you work on (active if it had commits in the last 30 days, paused otherwise) and opens the board. No empty board, no settings page first.",
         "A new tour on the first open: what your agent set up, what to do now, what is stuck, how to fix things on the page, and where the daily briefing goes. Play it again from Settings.",
         "Create, rename and delete projects on the page, link and unlink repos and folders, and add, rename and remove milestones. Each of these is recorded on the timeline. Deleting is for a project created by mistake; Dropped still means you stopped working on it.",
         "On the Repos page, turn an unassigned repo into a project or add it to a project in one click. A repo belongs to one project at most: linking it elsewhere moves it, worktrees included.",
@@ -100,7 +100,7 @@
     {
       "version": "0.5.0",
       "changes": [
-        "由 agent 来安装和梳理。对任何编程 agent 说“安装并启动 https://github.com/sunnclaw/project-panorama”，它会照着新的 docs/agent-guide.md 填好扫描的文件夹和你的账号，给你在做的每个仓库建一个项目（最近 30 天有提交的设为进行中，其余设为暂停），再打开看板。不再是一块空看板，也不用先去设置页。",
+        "由 agent 来安装和梳理。对任何编程 agent 说“安装并启动 https://github.com/sunsunosamu/project-panorama”，它会照着新的 docs/agent-guide.md 填好扫描的文件夹和你的账号，给你在做的每个仓库建一个项目（最近 30 天有提交的设为进行中，其余设为暂停），再打开看板。不再是一块空看板，也不用先去设置页。",
         "第一次打开时有新的引导：agent 为你建了什么、现在最该做的、什么卡住了、怎么在页面上纠正，以及每日简报在哪看。设置页可以重新播放。",
         "页面上可以新建、改名、删除项目，关联和取消关联仓库、文件夹，增删和改名里程碑，每一项都记在时间线上。删除用来去掉建错的项目；不做了仍然是改成“放弃”。",
         "仓库页上，未归属的仓库可以一键建成项目，或者归到已有项目。一个仓库最多属于一个项目：关联到别处时会连同 worktree 一起移过去。",
@@ -197,7 +197,7 @@
     {
       "version": "0.5.0",
       "changes": [
-        "由 agent 來安裝和整理。對任何程式設計 agent 說「安裝並啟動 https://github.com/sunnclaw/project-panorama」，它會照著新的 docs/agent-guide.md 填好掃描的資料夾和你的帳號，給你在做的每個儲存庫建一個專案（最近 30 天有提交的設為進行中，其餘設為暫停），再打開看板。不再是一塊空看板，也不用先去設定頁。",
+        "由 agent 來安裝和整理。對任何程式設計 agent 說「安裝並啟動 https://github.com/sunsunosamu/project-panorama」，它會照著新的 docs/agent-guide.md 填好掃描的資料夾和你的帳號，給你在做的每個儲存庫建一個專案（最近 30 天有提交的設為進行中，其餘設為暫停），再打開看板。不再是一塊空看板，也不用先去設定頁。",
         "第一次打開時有新的引導：agent 為你建了什麼、現在最該做的、什麼卡住了、怎麼在頁面上糾正，以及每日簡報在哪看。設定頁可以重新播放。",
         "頁面上可以新增、改名、刪除專案，關聯和取消關聯儲存庫、資料夾，增刪和改名里程碑，每一項都記在時間軸上。刪除用來去掉建錯的專案；不做了仍然是改成「放棄」。",
         "儲存庫頁上，未歸屬的儲存庫可以一鍵建成專案，或者歸到已有專案。一個儲存庫最多屬於一個專案：關聯到別處時會連同 worktree 一起移過去。",

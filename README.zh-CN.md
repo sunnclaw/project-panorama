@@ -41,13 +41,13 @@ python3 collect.py --demo
 
 对你的编程 agent 说：
 
-> 安装并启动 https://github.com/sunnclaw/project-panorama
+> 安装并启动 https://github.com/sunsunosamu/project-panorama
 
 它会照着 [docs/agent-guide.md](docs/agent-guide.md) 来做：下载代码，找出你放仓库的文件夹和你的账号，给你在做的每个仓库建一个项目（最近 30 天有提交的设为进行中，其余设为暂停），启动本地服务并打开看板。打开后有一段简短的引导，告诉你它建了什么。它还会问你一次要不要每日梳理。有不对的地方，直接在页面上改。
 
 ### 自己动手
 
-1. 获取代码：`git clone https://github.com/sunnclaw/project-panorama.git`，或者下载最新 Release 的 zip。
+1. 获取代码：`git clone https://github.com/sunsunosamu/project-panorama.git`，或者下载最新 Release 的 zip。
 2. 启动本地服务：
 
    ```bash
