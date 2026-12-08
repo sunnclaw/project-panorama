@@ -86,9 +86,9 @@ svg text { fill: var(--text-2); font-size: 11px; }
 button.flag { font: inherit; font-size: 12px; border: 0; cursor: pointer; }
 button.flag[aria-pressed=false] { background: var(--line); color: var(--text-2); }
 button.flag:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-/* 排序：拖手柄，或者用旁边的上移、下移按钮；position: relative 是为了在看板卡片上点得到 */
-.handle { position: relative; display: inline-block; padding: 0 8px 0 6px; color: var(--text-2); letter-spacing: -2px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
-.todos .handle { margin-left: 8px; }
+/* 排序：整条按住就能拖，键盘上按 Alt + ↑ / ↓ */
+.sortable { cursor: grab; }
+.sortable:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 .moving { opacity: .55; border-radius: 8px; background: var(--accent-soft); }
 .review li { padding: 4px 0; }
 .review a { color: var(--text); font-weight: 600; text-decoration: none; margin-right: 4px; }
@@ -392,30 +392,30 @@ function checkBtn(label, action, then) {
   return [b, msg];
 }
 // 改顺序、切换挡路：点了或拖完直接生效，不产生事件。失败时重画回原样再提示；
-// 成功后把键盘焦点放回同一条的同一个按钮上（它被禁用了就放到旁边那个），不用鼠标也能连着调
+// 成功后把键盘焦点放回同一条（或它上面的同一个按钮），不用鼠标也能连着调
 async function change(action, key, ctl) {
   const err = await act(action);
   if (err) { mount(); alert(err); }
   const row = ctl && [...grid.querySelectorAll('[data-key]')].find(e => e.dataset.key === key);
-  if (row) (row.querySelector(`[data-ctl="${ctl}"]:not(:disabled)`) || row.querySelector('[data-ctl]:not(:disabled)'))?.focus();
+  if (row) (ctl === 'row' ? row : row.querySelector(`[data-ctl="${ctl}"]`))?.focus();
 }
-// 排序控件：拖动手柄，加上移、下移按钮（键盘和触屏用）。条目是带 data-key 的元素，keys 是现在的顺序，i 是这一条的位置；
-// 定下来以后调 move(排到哪一条之前的 key，null 是排到最后, 按的是哪个按钮)
-function orderCtl(name, keys, i, move) {
-  const btn = (ctl, label, sign, before, off) => {
-    const b = el('button', { type: 'button', class: 'check', 'data-ctl': ctl, title: label, 'aria-label': label, ...(off ? { disabled: '' } : {}) }, sign);
-    b.onclick = () => move(before, ctl);
-    return b;
-  };
-  const grip = el('span', { class: 'handle', title: t('edit.drag'), 'aria-hidden': 'true' }, '⋮⋮');
-  grip.addEventListener('pointerdown', e => {
-    if (e.button) return;
-    e.preventDefault(); // 拖的时候不选中文字
-    const row = grip.closest('[data-key]'), list = row.parentNode, home = row.nextElementSibling;
+// 让一条可以排序：整条按住就能拖，键盘上选中这一条后按 Alt + ↑ / ↓。row 带 data-key，keys 是现在的顺序，i 是这一条的位置；
+// 定下来以后调 move(排到哪一条之前的 key，null 是排到最后, 'row')
+// shortcut: 触屏上不能拖（整条可拖会挡住滚动），要支持时加长按
+function sortable(row, keys, i, move) {
+  row.classList.add('sortable'); row.tabIndex = 0; row.title = t('edit.drag');
+  row.addEventListener('keydown', e => {
+    if (!e.altKey || e.target !== row) return;
+    if (e.key === 'ArrowUp' && i > 0) { e.preventDefault(); move(keys[i - 1], 'row'); }
+    if (e.key === 'ArrowDown' && i < keys.length - 1) { e.preventDefault(); move(keys[i + 2] ?? null, 'row'); }
+  });
+  row.addEventListener('pointerdown', e => {
+    if (e.button || e.pointerType === 'touch' || e.target.closest('button, input, select')) return;
+    const list = row.parentNode, home = row.nextElementSibling;
     let moved = false;
     const drag = ev => {
       if (!moved && Math.abs(ev.clientY - e.clientY) < 5) return;
-      moved = true; row.classList.add('moving');
+      moved = true; row.classList.add('moving'); getSelection().removeAllRanges();
       // 指针过了别的条目的中线才换位；条目跟着换到落点上，松手才保存
       const after = [...list.children].find(c => c !== row && c.dataset.key != null && ev.clientY < c.getBoundingClientRect().top + c.offsetHeight / 2) || null;
       if (after !== row.nextElementSibling) list.insertBefore(row, after);
@@ -424,12 +424,16 @@ function orderCtl(name, keys, i, move) {
       for (const ty of ['pointermove', 'pointerup', 'pointercancel']) document.removeEventListener(ty, ty === 'pointermove' ? drag : drop);
       row.classList.remove('moving');
       if (ev.type === 'pointercancel') return list.insertBefore(row, home); // 拖到一半被系统取消：放回原处，不保存
+      if (!moved) return;
+      // 拖完松手不算点击（卡片标题是链接）
+      const eat = c => { c.preventDefault(); c.stopPropagation(); };
+      document.addEventListener('click', eat, true); setTimeout(() => document.removeEventListener('click', eat, true));
       const before = row.nextElementSibling?.dataset.key ?? null;
-      if (moved && before !== (keys[i + 1] ?? null)) move(before);
+      if (before !== (keys[i + 1] ?? null)) move(before);
     };
     for (const ty of ['pointermove', 'pointerup', 'pointercancel']) document.addEventListener(ty, ty === 'pointermove' ? drag : drop);
   });
-  return [grip, btn('up', t('edit.moveUp', { name }), '↑', keys[i - 1], i === 0), btn('down', t('edit.moveDown', { name }), '↓', keys[i + 2] ?? null, i === keys.length - 1)];
+  return row;
 }
 const checkItem = (id, type, text) => D.served ? checkBtn(t('edit.check', { name: text }), { type, project: id, text }) : null;
 
@@ -540,9 +544,11 @@ const eventText = e => e.type === 'statusChange' ? `${STATUS[e.from] || e.from} 
 const byTag = by => el('span', { class: 'by', 'data-by': by }, BY[by] || by);
 // 一个项目只有一个待办列表，按顺序显示，每条带办的人和挡路标记；next 是下一步那一条
 // 由服务打开时，每条还带挡路开关和排序控件
-const todoList = (id, list, next) => el('ul', { class: 'todos' }, list.map((td, i) => el('li', { 'data-key': td.text },
-  checkItem(id, 'todoDone', td.text), byTag(td.who), td.text, td === next ? el('span', { class: 'flag next' }, t('nextStep')) : null, blockingCtl(id, td),
-  D.served && list.length > 1 ? orderCtl(td.text, list.map(x => x.text), i, (before, ctl) => change({ type: 'todoMove', project: id, text: td.text, before: before ?? '' }, td.text, ctl)) : null)));
+const todoList = (id, list, next) => el('ul', { class: 'todos' }, list.map((td, i) => {
+  const li = el('li', { 'data-key': td.text },
+    checkItem(id, 'todoDone', td.text), byTag(td.who), td.text, td === next ? el('span', { class: 'flag next' }, t('nextStep')) : null, blockingCtl(id, td));
+  return D.served && list.length > 1 ? sortable(li, list.map(x => x.text), i, (before, ctl) => change({ type: 'todoMove', project: id, text: td.text, before: before ?? '' }, td.text, ctl)) : li;
+}));
 function blockingCtl(id, td) {
   if (!D.served) return td.blocking ? el('span', { class: 'flag' }, t('flag.blocking')) : null;
   const b = el('button', { type: 'button', class: 'flag', 'data-ctl': 'blocking', 'aria-pressed': String(!!td.blocking), 'aria-label': t('edit.blocking', { name: td.text }) }, t('flag.blocking'));
@@ -563,18 +569,18 @@ function todoForm(id) {
 // order 只有进行中一列给：[这一列按先后排的 id, 这张卡片的位置]，排第一的是焦点；由服务打开时可以拖动或用按钮排先后
 function projectCard(id, order) {
   const p = P[id], { stage, nextStep: next, waitingOn, latestEvent: last, stalled, overLimit } = D.derived[id];
-  return el('article', { class: 'pcard' + (stalled || overLimit || waitingOn.length ? ' warn' : ''), 'data-id': id, 'data-key': id },
+  const card = el('article', { class: 'pcard' + (stalled || overLimit || waitingOn.length ? ' warn' : ''), 'data-id': id, 'data-key': id },
     el('a', { class: 'ptitle', href: '#project/' + encodeURIComponent(id) }, p.title),
     order?.[1] === 0 ? el('span', { class: 'flag focus' }, t('flag.focus')) : null,
     stalled ? flag('stalled') : null, overLimit ? flag('overLimit') : null,
     waitingOn.length ? el('span', { class: 'flag' }, [t('flag.blocked'), ...waitingOn.map(w => WAIT[w])].join(' · ')) : null, // 卡住的仍然是进行中
     next ? el('div', {}, checkItem(id, 'todoDone', next.text), el('span', { class: 'sub' }, t('nextStep') + ' '), next.text) : null,
     stage ? el('div', { class: 'sub' }, checkItem(id, 'milestoneDone', stage), t('milestone.next', { name: stage })) : null,
-    last ? el('div', { class: 'sub' }, `${fmtDate(last.at || '')} · ${EVENT[last.type] || last.type} · ${eventText(last)}`) : null,
-    D.served && order?.[0].length > 1 ? el('div', {}, orderCtl(p.title, ...order, (before, ctl) => {
-      const rest = order[0].filter(x => x !== id), at = before == null ? rest.length : rest.indexOf(before);
-      change({ type: 'projectOrder', order: [...rest.slice(0, at), id, ...rest.slice(at)] }, id, ctl);
-    })) : null);
+    last ? el('div', { class: 'sub' }, `${fmtDate(last.at || '')} · ${EVENT[last.type] || last.type} · ${eventText(last)}`) : null);
+  return D.served && order?.[0].length > 1 ? sortable(card, ...order, (before, ctl) => {
+    const rest = order[0].filter(x => x !== id), at = before == null ? rest.length : rest.indexOf(before);
+    change({ type: 'projectOrder', order: [...rest.slice(0, at), id, ...rest.slice(at)] }, id, ctl);
+  }) : card;
 }
 
 mod('board', 'projects', t('board.title'), 12, () => el('div', { class: 'board' }, Object.keys(STATUS).map(s => {

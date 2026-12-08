@@ -184,9 +184,7 @@
     "edit.who": "Who does it",
     "edit.blockingHint": "The project cannot move on until this is done. It shows up under Blockers.",
     "edit.blocking": "Blocking: {name}",
-    "edit.drag": "Drag to reorder",
-    "edit.moveUp": "Move up: {name}",
-    "edit.moveDown": "Move down: {name}",
+    "edit.drag": "Drag to reorder, or press Alt + ↑ / ↓",
     "error.badWho": "Choose who does it.",
     "error.duplicateTodo": "This project already has an open to-do with that text.",
     "error.nextStepRemoved": "The separate next step is gone: a project's next step is now its first to-do. Add or reorder to-dos instead."
@@ -376,9 +374,7 @@
     "edit.who": "由谁办",
     "edit.blockingHint": "这件事不办完，项目就走不动。它会出现在“卡点”里。",
     "edit.blocking": "挡路：{name}",
-    "edit.drag": "拖动调整顺序",
-    "edit.moveUp": "上移：{name}",
-    "edit.moveDown": "下移：{name}",
+    "edit.drag": "拖动调整顺序，或按 Alt + ↑ / ↓",
     "error.badWho": "请选择由谁办。",
     "error.duplicateTodo": "这个项目里已经有一条文字相同的待办。",
     "error.nextStepRemoved": "单独的下一步已经取消：项目的下一步现在就是排第一的待办。请改为新增待办或调整待办的顺序。"
@@ -568,9 +564,7 @@
     "edit.who": "由誰辦",
     "edit.blockingHint": "這件事不辦完，專案就走不動。它會出現在「卡點」裡。",
     "edit.blocking": "擋路：{name}",
-    "edit.drag": "拖曳調整順序",
-    "edit.moveUp": "上移：{name}",
-    "edit.moveDown": "下移：{name}",
+    "edit.drag": "拖曳調整順序，或按 Alt + ↑ / ↓",
     "error.badWho": "請選擇由誰辦。",
     "error.duplicateTodo": "這個專案裡已經有一筆文字相同的待辦。",
     "error.nextStepRemoved": "單獨的下一步已經取消：專案的下一步現在就是排第一的待辦。請改為新增待辦或調整待辦的順序。"
