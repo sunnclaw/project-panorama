@@ -114,4 +114,10 @@ python3 collect.py --data ~/Dropbox/panorama
 
 ## 许可
 
-MIT
+源码公开，采用 [PolyForm Noncommercial License 1.0.0](LICENSE)：个人使用、学习、研究、业余项目和非营利组织都可以免费使用、修改和分享；商用需要另外取得授权。
+
+需要商用或定制，可以扫码加我微信：
+
+<img src="docs/wechat-qr.jpg" alt="微信二维码" width="200">
+
+v0.2.1 及之前的版本以 MIT 许可发布，这些版本仍然适用 MIT。

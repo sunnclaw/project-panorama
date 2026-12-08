@@ -114,4 +114,10 @@ Updating is up to you: run `git pull` in the code folder, or download the zip an
 
 ## License
 
-MIT
+Source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). You may use, change and share it for free for personal use, study, research, hobby projects and noncommercial organizations. Commercial use needs a separate license.
+
+For commercial use or a customized version, add me on WeChat:
+
+<img src="docs/wechat-qr.jpg" alt="WeChat QR code" width="200">
+
+Versions up to and including v0.2.1 were released under the MIT License, and those copies stay under MIT.
