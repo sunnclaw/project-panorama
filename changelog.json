@@ -9,7 +9,9 @@
         "On the Repos page, turn an unassigned repo into a project or add it to a project in one click. A repo belongs to one project at most: linking it elsewhere moves it, worktrees included.",
         "Topology on the Repos page: every project with its repos, folders and worktrees, shaded by recent commits.",
         "The latest daily briefing shows at the top of the overview, with one-click buttons for the repos it proposes. The daily pass is optional, now ends with the agent's suggestions, and keeps notes on how you work in about-you.md.",
-        "collect.py --repos prints your repos as JSON, one entry per repo with its worktrees merged, for agents."
+        "collect.py --repos prints your repos as JSON, one entry per repo with its worktrees merged, for agents.",
+        "Lighter board: the columns lose their background and frame, and a colored dot before each stage name tells them apart. While you drag a card, every column shows a dashed outline so you can see where it can go.",
+        "Confirmations, error messages and renaming a milestone now use the page's own dialog, which follows the theme, instead of the browser's pop-up. Deleting a project or milestone starts on Cancel, so pressing Enter by accident deletes nothing."
       ]
     },
     {
@@ -106,7 +108,9 @@
         "仓库页上，未归属的仓库可以一键建成项目，或者归到已有项目。一个仓库最多属于一个项目：关联到别处时会连同 worktree 一起移过去。",
         "仓库页新增拓扑图：每个项目关联的仓库、文件夹和 worktree，颜色深浅表示最近的提交多少。",
         "最新的每日简报显示在总览最上面，简报提议的仓库旁边有一键建成项目的按钮。每日梳理是可选的，现在会在最后给出 agent 的建议，并把你的工作习惯记在 about-you.md 里。",
-        "collect.py --repos 用 JSON 输出你的仓库，同一个仓库的 worktree 合成一条，给 agent 用。"
+        "collect.py --repos 用 JSON 输出你的仓库，同一个仓库的 worktree 合成一条，给 agent 用。",
+        "看板更清爽：列去掉了底色和框，各阶段靠标题前的彩色圆点区分。拖卡片时，每一列都会显示虚线框，告诉你可以放在哪里。",
+        "确认、出错提示和改里程碑名称，都改用页面自己的提示框，跟随主题，不再弹出浏览器的对话框。删除项目或里程碑时，默认选中“取消”，误按回车也不会删掉。"
       ]
     },
     {
@@ -203,7 +207,9 @@
         "儲存庫頁上，未歸屬的儲存庫可以一鍵建成專案，或者歸到已有專案。一個儲存庫最多屬於一個專案：關聯到別處時會連同 worktree 一起移過去。",
         "儲存庫頁新增拓撲圖：每個專案關聯的儲存庫、資料夾和 worktree，顏色深淺表示最近的提交多少。",
         "最新的每日簡報顯示在總覽最上面，簡報提議的儲存庫旁邊有一鍵建成專案的按鈕。每日整理是可選的，現在會在最後給出 agent 的建議，並把你的工作習慣記在 about-you.md 裡。",
-        "collect.py --repos 用 JSON 輸出你的儲存庫，同一個儲存庫的 worktree 合成一條，給 agent 用。"
+        "collect.py --repos 用 JSON 輸出你的儲存庫，同一個儲存庫的 worktree 合成一條，給 agent 用。",
+        "看板更清爽：欄去掉了底色和框，各階段靠標題前的彩色圓點區分。拖卡片時，每一欄都會顯示虛線框，告訴你可以放在哪裡。",
+        "確認、出錯提示和改里程碑名稱，都改用頁面自己的提示框，跟隨主題，不再彈出瀏覽器的對話框。刪除專案或里程碑時，預設選中「取消」，誤按 Enter 也不會刪掉。"
       ]
     },
     {
