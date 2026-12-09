@@ -26,6 +26,12 @@ class DemoTest(unittest.TestCase):
         self.assertEqual({e["by"] for e in self.state["events"]}, {"you", "agent"})
         self.assertTrue(all(e["project"] in self.state["projects"] for e in self.state["events"]))
 
+    def test_briefing_is_dated_today_and_opens_with_the_focus(self):
+        b = self.state["briefing"]
+        self.assertEqual(b["date"], collect.datetime.date.today().isoformat())
+        focus = self.state["projects"][self.state["activeOrder"][0]]["title"]
+        self.assertIn(focus, b["text"].split("\n")[0])  # 简报第一段是焦点项目，见 docs/daily-briefing-prompt.md
+
     def test_repo_groups_and_overview_have_content(self):
         s = self.state
         self.assertTrue(s["unassigned"] and any(r["dirty"] for r in s["unassigned"]))

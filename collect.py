@@ -435,7 +435,8 @@ def demo_state():
     events = [{**{k: v for k, v in e.items() if k != "ago"}, "at": (today - datetime.timedelta(e["ago"])).isoformat() + "T09:30:00"}
               for e in demo["events"]]
     projects = {pid: {**DEFAULT_PROJECT, **p} for pid, p in demo["projects"].items()}
-    return build({**DEFAULT_SETTINGS, **demo["settings"]}, projects, events, fake_repos(demo["repos"]), today.isoformat())
+    state = build({**DEFAULT_SETTINGS, **demo["settings"]}, projects, events, fake_repos(demo["repos"]), today.isoformat())
+    return {**state, "briefing": {"date": today.isoformat(), "text": "\n".join(demo["briefing"])}}  # demo.json 里按行写，方便看
 
 
 def active_order(settings, projects):
