@@ -364,7 +364,9 @@ def repo_groups(groups):
             g["last"], g["lastSubject"] = r["last"], r["lastSubject"]
     for git_dir, g in merged.items():
         # 主 worktree（它的 .git 就是这一组的 git 目录）排第一、名字也用它：agent 只关联第一个路径，临时的 worktree 删掉后项目照样认得这个仓库
-        g["paths"].sort(key=lambda p: same_path(os.path.join(os.path.expanduser(p), ".git")) != same_path(git_dir))
+        # git 给的是去掉符号链接的真实路径（macOS 的 /var 其实是 /private/var），两边都还原再比
+        real = lambda p: same_path(os.path.realpath(os.path.expanduser(p)))
+        g["paths"].sort(key=lambda p: real(os.path.join(p, ".git")) != real(git_dir))
         g["name"] = os.path.basename(os.path.normpath(os.path.expanduser(g["paths"][0])))
     return sorted(merged.values(), key=lambda g: g["last"] or "", reverse=True)
 
