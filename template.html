@@ -143,7 +143,13 @@ fieldset.edit { border: 0; padding: 0; margin: 0; }
 .paths code { flex: 1; overflow-wrap: anywhere; }
 .mini { font: inherit; font-size: 12px; padding: 1px 8px; margin-left: 6px; cursor: pointer; color: var(--text-2); background: none; border: 1px solid var(--line); border-radius: 6px; }
 .mini:hover { color: var(--accent); border-color: var(--accent); }
-.brief { white-space: pre-wrap; max-width: 72ch; }
+/* 简报：第一段占满一行，其余各段横着排成几列；默认只露出前面一截，下沿渐隐 */
+.brief { white-space: pre-wrap; }
+.brief > div:first-child { max-width: 80ch; }
+.bcols { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px 32px; margin-top: 14px; }
+.brief.folded { max-height: 18em;overflow: hidden; }
+.brief.folded.clip { -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.brief + .mini { margin: 6px 0 0; }
 .topo { width: 100%; height: auto; }
 .topo rect { stroke: var(--line); }
 .topo text { fill: var(--text); font-size: 12px; pointer-events: none; }
@@ -638,9 +644,27 @@ const mdLine = line => {
   return el(head ? 'b' : 'span', {}, parts.map((x, i) => i % 2 ? el('b', {}, x) : x));
 };
 const PROPOSALS = 5; // 简报下面最多列几个可以建成项目的仓库，其余的在仓库页
+let briefOpen = false; // 简报展开与否；页面重画（后台扫描换数字）时保持
+const briefFit = new ResizeObserver(es => es.forEach(e => e.target.fit())); // 放在外面：没人引用的观察者会被回收，就不再触发了
 mod('briefing', 'overview', t('briefing.title'), 12, () => {
   const fresh = D.served ? D.unassigned.filter((r, i, a) => a.findIndex(x => x.gitDir === r.gitDir) === i && a.some(x => x.gitDir === r.gitDir && sum(x.daily))) : []; // 一组 worktree 只列一次
-  return [el('div', { class: 'sub' }, fmtDate(D.briefing.date)), el('div', { class: 'brief' }, D.briefing.text.split('\n').map((l, i) => [i ? '\n' : null, mdLine(l)])),
+  // 按空行分段：第一段是焦点和等你的事，单独一行；其余各段横着排开，省得右半边空着
+  const [lead, ...rest] = D.briefing.text.trim().split(/\n\s*\n/);
+  const para = s => el('div', {}, s.split('\n').map((l, i) => [i ? '\n' : null, mdLine(l)]));
+  const body = el('div', { class: 'brief' + (briefOpen ? '' : ' folded') }, para(lead), rest.length ? el('div', { class: 'bcols' }, rest.map(para)) : null);
+  const more = el('button', { type: 'button', class: 'mini', 'aria-expanded': String(briefOpen) }, t(briefOpen ? 'briefing.less' : 'briefing.all'));
+  more.onclick = () => {
+    briefOpen = !briefOpen; body.classList.toggle('folded', !briefOpen);
+    more.textContent = t(briefOpen ? 'briefing.less' : 'briefing.all'); more.setAttribute('aria-expanded', String(briefOpen)); body.fit();
+  };
+  // 放得下就不折叠、不渐隐、不要按钮；模块变宽变窄时重新判断
+  briefFit.disconnect(); // 同时只有一份简报，旧的那份已经被重画掉了
+  body.fit = () => {
+    const clip = !briefOpen && body.scrollHeight > body.clientHeight + 1;
+    body.classList.toggle('clip', clip); more.hidden = !briefOpen && !clip;
+  };
+  briefFit.observe(body);
+  return [el('div', { class: 'sub' }, fmtDate(D.briefing.date)), body, more,
     fresh.length ? [el('h4', {}, t('briefing.proposals')), el('ul', { class: 'review' }, fresh.slice(0, PROPOSALS).map(r => el('li', {}, el('b', {}, r.name), ' ', el('span', { class: 'sub' }, r.path), repoActions(r)))),
       fresh.length > PROPOSALS ? el('a', { href: '#repos', class: 'sub' }, t('briefing.more', { n: fmt(fresh.length - PROPOSALS) })) : null] : null];
 });
